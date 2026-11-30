@@ -34,6 +34,8 @@ type Processor struct {
 	accepts map[string]bool
 	// renders is the resolved Config.RenderTypes as a set.
 	renders map[string]bool
+	// texts is the resolved Config.TextTypes as a set.
+	texts map[string]bool
 	// confinement is how render runs are confined, as probed at start.
 	confinement Confinement
 	// detect is the -format_whitelist of the probe that names a video the
@@ -50,6 +52,9 @@ type Processor struct {
 	run toolRun
 	// openInput opens an input's file; tests replace it.
 	openInput func(path string) (*os.File, error)
+	// beforeRead, when not nil, is called by ExtractText just before its
+	// reader starts; tests change the input there.
+	beforeRead func()
 	// compose runs the frame compositor of a GIF or animated WebP, with in as
 	// its input descriptor; tests wrap it.
 	compose func(ctx context.Context, in *os.File, req composeRequest, onFrame func(composedFrame) error) (*Usage, error)
@@ -86,7 +91,9 @@ type Processor struct {
 // CPUTime that is not a whole number of seconds of at least one, if cfg.Caps
 // has a negative field or one above its ceiling, if cfg.Types is empty but
 // not nil, names a type Types does not list or names only some of the HEIC,
-// HEIF and AVIF types, or if cfg.Dir is not an existing directory.
+// HEIF and AVIF types, if cfg.RenderTypes or cfg.TextTypes names a type that
+// RenderTypes or TextTypes does not list, or if cfg.Dir is not an existing
+// directory.
 // NewProcessor's errors wrap no sentinel.
 func NewProcessor(ctx context.Context, cfg Config) (*Processor, error) {
 	return newProcessor(ctx, cfg, nil)
@@ -101,7 +108,9 @@ type derivedProcessor struct {
 	accepts map[string]bool
 	// renders is the resolved RenderTypes as a set.
 	renders map[string]bool
-	detect  string
+	// texts is the resolved TextTypes as a set.
+	texts  map[string]bool
+	detect string
 	// toolNames are the programs the Processor resolves.
 	toolNames []string
 }
@@ -128,6 +137,14 @@ func deriveProcessor(cfg Config) (derivedProcessor, error) {
 	for _, typ := range renderTypes {
 		renders[typ] = true
 	}
+	textTypes, err := resolveTextTypes(cfg.TextTypes)
+	if err != nil {
+		return derivedProcessor{}, err
+	}
+	texts := make(map[string]bool, len(textTypes))
+	for _, typ := range textTypes {
+		texts[typ] = true
+	}
 	accepts := make(map[string]bool, len(types))
 	for _, typ := range types {
 		accepts[typ] = true
@@ -136,7 +153,7 @@ func deriveProcessor(cfg Config) (derivedProcessor, error) {
 	if renders[typePDF] {
 		names = append(names, "pdfinfo", "pdftoppm")
 	}
-	return derivedProcessor{res, limits, types, accepts, renders, detectedDemuxers(types), names}, nil
+	return derivedProcessor{res, limits, types, accepts, renders, texts, detectedDemuxers(types), names}, nil
 }
 
 // newProcessor is NewProcessor with wrap, when not nil, applied to the runner
@@ -187,7 +204,7 @@ func newProcessor(ctx context.Context, cfg Config, wrap func(runner) runner) (*P
 	if err != nil {
 		return nil, fmt.Errorf("processor: %w", err)
 	}
-	p := &Processor{openInput: openInputFile, dir: dir, res: res, caps: d.caps, types: d.types, accepts: d.accepts, renders: d.renders, detect: d.detect, tools: tools, start: start, unsandboxed: cfg.Unsandboxed}
+	p := &Processor{openInput: openInputFile, dir: dir, res: res, caps: d.caps, types: d.types, accepts: d.accepts, renders: d.renders, texts: d.texts, detect: d.detect, tools: tools, start: start, unsandboxed: cfg.Unsandboxed}
 	p.run = p.runTool
 	p.compose = p.composeFrames
 	rules := processorPolicy(res, d.types)

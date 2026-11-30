@@ -64,7 +64,8 @@ is the reference, and its other
 encodings from one decode, samples of a video, an animation to one animated
 WebP, regions of a kept decode, naming a type, a configuration for hostile
 input, handling errors, extracting an embedded preview, drawing the pages
-of a PDF, drawing an SVG, and transcoding a video.
+of a PDF, drawing an SVG, transcoding a video, and extracting a document's
+text.
 
 | Call | Does |
 |---|---|
@@ -76,6 +77,7 @@ of a PDF, drawing an SVG, and transcoding a video.
 | `Processor.OpenDocument`, `Document.Render` | Admits a PDF (with `Config.RenderTypes`) and draws the pages a `FrameSelection` selects, at a `PageScale`, as the renderer's own PNGs in an empty directory, for `Open` to read. |
 | `Processor.RenderSVG` | Draws an SVG (with `Config.RenderTypes`) as one PNG, opaque on white, reading nothing outside the file, for `Open` to read. |
 | `Processor.ExtractPreview` | Chooses the largest embedded JPEG among byte ranges the caller reports for a file, and copies it into an empty directory to be opened. |
+| `Processor.ExtractText` | Reads a document as plain text (with `Config.TextTypes`): checks its bytes against the type the caller names, and writes the UTF-8 text, capped, into an empty directory. |
 | `Source.KeptBytes` | Reports the disk a Source holds for `OpenOptions.KeepDecode`. |
 | `Source.Close`, `Processor.Close` | Release a Source's file and scratch; closing the Processor closes its Sources. |
 
@@ -99,7 +101,7 @@ Each point is stated in full in the package documentation.
   Everything is safe for concurrent use. A failed or cancelled `Encode` or
   `Transcode` leaves its directory empty and the `Source` usable.
 - **[Errors](https://pkg.go.dev/github.com/davars/winnow-media/media#hdr-Errors).**
-  Six sentinels and `ToolError` say what went wrong and whether a retry can
+  Seven sentinels and `ToolError` say what went wrong and whether a retry can
   succeed. Error text is not part of the contract.
 - **[Determinism](https://pkg.go.dev/github.com/davars/winnow-media/media#hdr-Determinism).**
   The same input, request, library version and tool binaries give the same

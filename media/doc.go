@@ -145,6 +145,28 @@
 // are confined (see Hostile input), a transcode run is confined in the same
 // way and writes only its output directory.
 //
+// # Text
+//
+// [Processor.ExtractText] reads a document as plain text: a PDF, a word
+// processor, spreadsheet or presentation file, a web page, a message, or a
+// file that is text already. The caller names the type, one of
+// [Config.TextTypes] ([TextTypes] lists what can be named), and the library
+// checks the bytes against it where they identify it: a PDF has its header, a
+// zip package its mimetype entry or content types, an RTF file its opening
+// group. The text is written to 000.txt in an empty directory, as valid UTF-8
+// of at most [TextOptions.MaxBytes], cut on a rune boundary, and [Text] says
+// which reader read it. A nil Config.TextTypes reads none and leaves the
+// Processor as it was before text existed.
+//
+// Readers of zip packages and messages run in this process, under limits the
+// library owns: a package of more than 10,000 entries, or whose entries
+// decompress to more than 256 MiB together, is refused with [ErrTooLarge],
+// whatever the sizes it declares, as is one whose end-of-central-directory
+// record declares more than 10,000 entries (it is checked before the directory
+// is read) and an input of more than 256 MiB. A file that cannot be read as
+// its type, such as ill-formed XML, is [ErrMalformed].
+// Each call carries its own [TextLimits].
+//
 // # Lifecycle and concurrency
 //
 // A Processor and its Sources are safe for concurrent use. Calls on one
@@ -160,8 +182,8 @@
 //
 // Close waits for running calls and does not interrupt them: to stop sooner,
 // cancel their contexts first. [Processor.Close] closes every Source and
-// [Document] still open. Open, Encode, Transcode, OpenDocument and Render
-// after Close return [ErrClosed].
+// [Document] still open. Open, Encode, Transcode, OpenDocument, Render and
+// ExtractText after Close return [ErrClosed].
 //
 // # Errors
 //
@@ -174,6 +196,8 @@
 //	                                                     named in OpenOptions.Type
 //	ErrTooLarge         the file, or the work asked of   not as called: ask for
 //	                    it, is over a limit              less, or raise the limits
+//	ErrMalformed        the file is of the type's        no
+//	                    bytes but cannot be read as it
 //	ErrInvalidRequest   the call is wrong, not the       no: correct the call
 //	                    file's content
 //	ErrInputChanged     the file is not the one opened   after opening it again
@@ -356,8 +380,8 @@
 // grow. A deployment sets the fields it relies on; a nil Config.Types follows
 // Types, so a deployment for hostile input names its types.
 //
-// [RenderTypes] may grow, and [Types] never lists a type that only a renderer
-// reads.
+// [RenderTypes] and [TextTypes] may grow, and [Types] never lists a type that
+// only a renderer or a text reader reads.
 //
 // The ranges a Transcode's settings accept may widen in a later v1 release
 // but do not narrow.

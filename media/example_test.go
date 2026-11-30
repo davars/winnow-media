@@ -84,6 +84,37 @@ func ExampleProcessor_ExtractPreview() {
 	fmt.Printf("candidate %d, %dx%d\n", pv.Candidate, pv.Width, pv.Height)
 }
 
+// Reading a spreadsheet as text: the Processor is told which types to read,
+// the caller names the file's type, and the text is written into an empty
+// directory, capped.
+func ExampleProcessor_ExtractText() {
+	ctx := context.Background()
+	p, err := media.NewProcessor(ctx, media.Config{
+		TextTypes: []string{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer p.Close()
+
+	dir, err := os.MkdirTemp("", "text")
+	if err != nil {
+		log.Fatal(err)
+	}
+	text, _, err := p.ExtractText(ctx, "budget.xlsx", dir, media.TextOptions{
+		Type:     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+		MaxBytes: 1 << 20,
+	})
+	if errors.Is(err, media.ErrUnsupportedType) {
+		fmt.Println("not a spreadsheet")
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%s: %d characters by %s, truncated: %v\n", filepath.Join(dir, text.Name), text.Chars, text.Reader, text.Truncated)
+}
+
 // Drawing a PDF's pages: the Processor is told to render PDFs, the document is
 // admitted and its pages described, and Render writes the pages it selects as
 // PNGs, which Open reads like any other file.
