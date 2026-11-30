@@ -30,12 +30,18 @@ type Config struct {
 	// TextTypes are the media types the Processor reads through ExtractText,
 	// each one that TextTypes() lists; naming any other is an error from
 	// NewProcessor. Nil or empty reads none, which leaves the Processor as
-	// v1.2 made it, and needs no further program.
+	// v1.2 made it, and needs no further program. A type read by a program
+	// needs it, found as package tool finds the others: pdftotext
+	// (poppler) for application/pdf; pandoc for the word processor, e-book,
+	// RTF, notebook, LaTeX, DocBook and FictionBook types; lynx for HTML;
+	// and catdoc, catppt and xls2csv (catdoc) for the 97 formats. Their runs
+	// are sandboxed, and confined as render runs are.
 	TextTypes []string
 	// RequireConfinement makes NewProcessor fail, when RenderTypes is not
-	// empty, unless render runs are confined to their files: where the kernel
+	// empty or TextTypes names a type that a program reads, unless render
+	// runs, and those programs' runs, are confined to their files: where the kernel
 	// has no usable Landlock, and with Unsandboxed. It has no effect without
-	// RenderTypes. Whatever its value, NewProcessor also fails where the
+	// them. Whatever its value, NewProcessor also fails where the
 	// kernel reports Landlock but a probe finds the confinement not enforced.
 	RequireConfinement bool
 	// Caps turn away inputs that are too large. The zero value is the

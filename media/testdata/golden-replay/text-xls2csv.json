@@ -1,0 +1,11 @@
+[
+	{
+		"tool": "xls2csv",
+		"argv": [
+			"-d",
+			"utf-8",
+			"/dev/fd/3"
+		],
+		"stdout": "\"name\",\"qty\"\n\"porcupine\",\"3\"\n\"sentinel\",\"4\"\n\f"
+	}
+]

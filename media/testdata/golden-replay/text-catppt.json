@@ -1,0 +1,8 @@
+[
+	{
+		"tool": "catppt",
+		"argv": [
+			"/dev/fd/3"
+		]
+	}
+]

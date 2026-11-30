@@ -1,0 +1,5 @@
+"xls2csv"
+"-d"
+"utf-8"
+"/dev/fd/3"
+

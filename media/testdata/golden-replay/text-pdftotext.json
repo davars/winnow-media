@@ -1,0 +1,10 @@
+[
+	{
+		"tool": "pdftotext",
+		"argv": [
+			"/dev/fd/3",
+			"-"
+		],
+		"stdout": "Hello Helvetica\n\n\f\f"
+	}
+]

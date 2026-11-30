@@ -1,0 +1,12 @@
+"pandoc"
+"+RTS"
+"-M1g"
+"-RTS"
+"--sandbox"
+"-f"
+"epub"
+"-t"
+"plain"
+"--wrap=none"
+"/dev/fd/3"
+

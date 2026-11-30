@@ -1,0 +1,12 @@
+"pandoc"
+"+RTS"
+"-M1g"
+"-RTS"
+"--sandbox"
+"-f"
+"docx"
+"-t"
+"plain"
+"--wrap=none"
+"/dev/fd/3"
+

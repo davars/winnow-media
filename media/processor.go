@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -113,6 +114,9 @@ type derivedProcessor struct {
 	detect string
 	// toolNames are the programs the Processor resolves.
 	toolNames []string
+	// confines is whether the Processor has runs to confine to their files:
+	// render runs, and the runs of the programs that read text.
+	confines bool
 }
 
 // deriveProcessor resolves cfg, reporting the first invalid setting.
@@ -153,7 +157,16 @@ func deriveProcessor(cfg Config) (derivedProcessor, error) {
 	if renders[typePDF] {
 		names = append(names, "pdfinfo", "pdftoppm")
 	}
-	return derivedProcessor{res, limits, types, accepts, renders, texts, detectedDemuxers(types), names}, nil
+	confines := len(renders) > 0
+	for _, typ := range textTypes {
+		if tool := textReaders[typ].tool; tool != "" {
+			confines = true
+			if !slices.Contains(names, tool) {
+				names = append(names, tool)
+			}
+		}
+	}
+	return derivedProcessor{res, limits, types, accepts, renders, texts, detectedDemuxers(types), names, confines}, nil
 }
 
 // newProcessor is NewProcessor with wrap, when not nil, applied to the runner
@@ -218,7 +231,7 @@ func newProcessor(ctx context.Context, cfg Config, wrap func(runner) runner) (*P
 	}
 	renders := d.renders
 	switch {
-	case len(renders) == 0:
+	case !d.confines:
 		p.confinement.Reason = reasonNoRender
 	case cfg.Unsandboxed:
 		if cfg.RequireConfinement {
@@ -253,7 +266,8 @@ func newProcessor(ctx context.Context, cfg Config, wrap func(runner) runner) (*P
 }
 
 // Confinement reports how a Processor confines the files of render runs, and
-// so of Transcode runs, which are confined exactly when Confined is true.
+// so of Transcode runs and of the runs of the programs that read text, which
+// are confined exactly when Confined is true.
 type Confinement struct {
 	// Confined is true when every render run is confined to its files by
 	// Landlock, as the startup probe found the kernel enforces it.

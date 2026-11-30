@@ -1,0 +1,15 @@
+[
+	{
+		"tool": "lynx",
+		"argv": [
+			"-dump",
+			"-nolist",
+			"-force_html",
+			"-width=1024",
+			"-display_charset=utf-8",
+			"-assume_charset=utf-8",
+			"/dev/fd/3"
+		],
+		"stdout": "   porcupine sentinel\n"
+	}
+]

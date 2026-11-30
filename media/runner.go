@@ -77,6 +77,15 @@ func withRunLimits(ctx context.Context, l rlimits) context.Context {
 	return context.WithValue(ctx, runLimitsKey{}, l)
 }
 
+type stdoutKey struct{}
+
+// withStdout returns ctx directing the standard output of its tool runs to w,
+// which a run's result then does not carry. A write error stops the copy of
+// the output; w stops the run itself when it wants the tool ended.
+func withStdout(ctx context.Context, w io.Writer) context.Context {
+	return context.WithValue(ctx, stdoutKey{}, w)
+}
+
 type renderRunKey struct{}
 
 // withRenderRun returns ctx marking its tool runs as render runs in rr.
@@ -119,8 +128,12 @@ func (p *Processor) runTool(ctx context.Context, in *os.File, name string, args 
 		spec.Limits = &l
 	}
 	var stdout bytes.Buffer
+	var out io.Writer = &stdout
+	if w, ok := ctx.Value(stdoutKey{}).(io.Writer); ok {
+		out = w
+	}
 	var stderr headTailBuffer
-	res, err := p.start(ctx, spec, &stdout, &stderr)
+	res, err := p.start(ctx, spec, out, &stderr)
 	tail := bytes.TrimSpace(stderr.bytes())
 	return runResult{Stdout: stdout.Bytes(), Stderr: tail, Usage: res.Usage}, runError(ctx, name, res, err, tail)
 }

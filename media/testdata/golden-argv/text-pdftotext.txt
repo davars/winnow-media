@@ -1,0 +1,4 @@
+"pdftotext"
+"/dev/fd/3"
+"-"
+

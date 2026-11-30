@@ -40,7 +40,7 @@ func argvProcessor(t testing.TB, cfg Config, start runner) *Processor {
 	p.run = p.runTool
 	p.compose = p.composeFrames
 	switch {
-	case len(d.renders) == 0:
+	case !d.confines:
 		p.confinement.Reason = reasonNoRender
 	case cfg.Unsandboxed:
 		p.confinement.Reason = "the sandbox is off"

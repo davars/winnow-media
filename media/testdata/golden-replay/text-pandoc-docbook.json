@@ -1,0 +1,18 @@
+[
+	{
+		"tool": "pandoc",
+		"argv": [
+			"+RTS",
+			"-M1g",
+			"-RTS",
+			"--sandbox",
+			"-f",
+			"docbook",
+			"-t",
+			"plain",
+			"--wrap=none",
+			"/dev/fd/3"
+		],
+		"stdout": "Heading\n\nporcupine sentinel\n"
+	}
+]

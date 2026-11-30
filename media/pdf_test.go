@@ -767,8 +767,10 @@ func TestRenderRunsAreConfinedAndOthersAreNot(t *testing.T) {
 // the flake's closure check reads: a program the library runs and the list
 // lacks would be missing from the check.
 func TestProcessorRunsOnlyListedPrograms(t *testing.T) {
-	requireTools(t, "magick", "ffmpeg", "ffprobe", "pdfinfo", "pdftoppm")
-	p := requireProcessorWith(t, pdfConfig)
+	requireTools(t, append([]string{"magick", "ffmpeg", "ffprobe", "pdfinfo", "pdftoppm"}, textTools...)...)
+	cfg := pdfConfig
+	cfg.TextTypes = TextTypes()
+	p := requireProcessorWith(t, cfg)
 	var ran []string
 	for name := range p.tools {
 		ran = append(ran, name)
@@ -777,6 +779,6 @@ func TestProcessorRunsOnlyListedPrograms(t *testing.T) {
 	want := programs.Names()
 	slices.Sort(want)
 	if !slices.Equal(ran, want) {
-		t.Errorf("a Processor that renders resolves %v, package programs lists %v", ran, want)
+		t.Errorf("a Processor that renders and reads text resolves %v, package programs lists %v", ran, want)
 	}
 }

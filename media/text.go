@@ -44,7 +44,12 @@ type textReader struct {
 	// gate checks that the bytes of the input are of the type; nil reads the
 	// input as named, for a type its bytes cannot name.
 	gate func(in io.ReaderAt, size int64) error
-	// parse reads the input in this process, writing text to w. It is nil for
+	// tool is the program of a reader that runs one, with args giving its
+	// arguments for the input ref and a heap ceiling for runtimes that take
+	// one; both are empty for a reader that parses in this process.
+	tool string
+	args func(ref, heap string) []string
+	// parse reads the input in this process, writing text to w; it is nil for
 	// a reader that runs a program.
 	parse func(ctx context.Context, in io.ReaderAt, size int64, w io.Writer, o parseOptions) error
 }
@@ -92,11 +97,12 @@ var directTextTypes = []string{
 // TextTypes returns the media types a Processor can read as text when
 // Config.TextTypes names them, sorted. Later versions may add types.
 //
-// Some are read from their bytes and checked against them; the others are
-// text, or text in a markup, and are read as named, so a caller that names
-// one for a file of another kind gets that kind's bytes as text, with invalid
-// UTF-8 replaced. A type that no listed type covers, such as text/csv, is for
-// the caller to name as the plain text type.
+// A type whose bytes identify it (PDF, the zip packages, the compound-file
+// formats, RTF) is checked against them. The others are text, or text in a
+// markup, and are read as named, so a caller that names one for a file of
+// another kind gets that kind's bytes as text, with invalid UTF-8 replaced. A
+// type that none lists, such as text/csv, is for the caller to name as
+// text/plain.
 func TextTypes() []string {
 	out := make([]string, 0, len(textReaders))
 	for typ := range textReaders {
@@ -216,18 +222,21 @@ func (l TextLimits) resolve(res Resources) (textLimits, error) {
 //
 // opts.Type must be one of Config.TextTypes (else ErrUnsupportedType), and the
 // file's bytes must be of that type where TextTypes says they are checked
-// (else ErrUnsupportedType): a PDF has its header, a zip container its
-// mimetype entry or content types, an RTF file its opening group. The file
+// (else ErrUnsupportedType): a PDF has its header, a zip package its mimetype
+// entry or content types, a compound file the stream of its application, an
+// RTF file its opening group. The file
 // must be a regular file of at most Caps.MaxInputBytes and 256 MiB (else
 // ErrTooLarge). It is opened once and read only through that descriptor; it
 // is refused with ErrInputChanged if it changes during the call.
 //
-// Resources.Disk and Caps bound nothing else here. A reader of a zip
+// A reader of a zip
 // container refuses one of more than 10,000 entries, or whose entries
 // decompress to more than 256 MiB in all, with ErrTooLarge. A reader that
-// runs a program runs it in the sandbox, with no network and the limits of
-// opts.Limits, and where Processor.Confinement says render runs are confined,
-// confined to the input and a directory of its own.
+// runs a program runs it in the sandbox, with no network, the limits of
+// opts.Limits and no heap beyond 1 GiB where its runtime takes a ceiling, and
+// where Processor.Confinement says render runs are confined, confined to the
+// input and a directory of its own. The program's output is cut as it
+// arrives, and the program is stopped once the text is full.
 //
 // The Usage covers the tool runs of the call, also when it fails. Errors wrap
 // ErrInvalidRequest, ErrUnsupportedType, ErrMalformed (a file of the type's
@@ -248,7 +257,7 @@ func (p *Processor) ExtractText(ctx context.Context, path, dir string, opts Text
 	return text, m.usage, nil
 }
 
-func (p *Processor) extractText(ctx context.Context, _ *meter, path, dir string, opts TextOptions) (Text, error) {
+func (p *Processor) extractText(ctx context.Context, m *meter, path, dir string, opts TextOptions) (Text, error) {
 	reader, ok := textReaders[opts.Type]
 	if !ok || !p.texts[opts.Type] {
 		return Text{}, unrecognized(opts.Type + " is not among Config.TextTypes")
@@ -270,7 +279,7 @@ func (p *Processor) extractText(ctx context.Context, _ *meter, path, dir string,
 	if err := requireEmptyDir(dir); err != nil {
 		return Text{}, err
 	}
-	f, _, info, err := p.openRegular(path)
+	f, abs, info, err := p.openRegular(path)
 	if err != nil {
 		return Text{}, err
 	}
@@ -298,7 +307,11 @@ func (p *Processor) extractText(ctx context.Context, _ *meter, path, dir string,
 	if p.beforeRead != nil {
 		p.beforeRead()
 	}
-	err = reader.parse(runCtx, in, size, sink, parseOptions{maxText: maxBytes})
+	if reader.tool != "" {
+		err = p.runTextTool(runCtx, m, reader, f, abs, id, limits, sink)
+	} else {
+		err = reader.parse(runCtx, in, size, sink, parseOptions{maxText: maxBytes})
+	}
 	if err != nil && !sink.full {
 		_ = sink.discard()
 		clearDir(dir)

@@ -4,10 +4,12 @@ package programs
 
 import "slices"
 
-var names = []string{"magick", "ffmpeg", "ffprobe", "webp-frames", "pdfinfo", "pdftoppm"}
+var names = []string{"magick", "ffmpeg", "ffprobe", "webp-frames", "pdfinfo", "pdftoppm", "pdftotext", "pandoc", "lynx", "catdoc", "catppt", "xls2csv"}
 
 // Names returns the programs package media can run, whichever its Config: a
 // Processor runs pdfinfo and pdftoppm only when Config.RenderTypes names
-// application/pdf, and a tool directory built without poppler lacks them. The
+// application/pdf, and the programs that read text only for the types
+// Config.TextTypes names, and a tool directory built without their packages
+// lacks them. The
 // result is a copy.
 func Names() []string { return slices.Clone(names) }

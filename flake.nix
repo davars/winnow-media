@@ -17,7 +17,10 @@
       toolTable = {
         ffmpeg = { package = pkgs: pkgs.ffmpeg-headless; programs = [ "ffmpeg" "ffprobe" ]; };
         imagemagick = { package = pkgs: pkgs.imagemagick; programs = [ "magick" ]; };
-        poppler = { package = pkgs: pkgs.poppler-utils; programs = [ "pdfinfo" "pdftoppm" ]; };
+        poppler = { package = pkgs: pkgs.poppler-utils; programs = [ "pdfinfo" "pdftoppm" "pdftotext" ]; };
+        pandoc = { package = pkgs: pkgs.pandoc; programs = [ "pandoc" ]; };
+        lynx = { package = pkgs: pkgs.lynx; programs = [ "lynx" ]; };
+        catdoc = { package = pkgs: pkgs.catdoc; programs = [ "catdoc" "catppt" "xls2csv" ]; };
         # webp-frames links the pinned libwebp, the build ImageMagick links.
         webp-frames = {
           package = pkgs: pkgs.stdenv.mkDerivation {
@@ -231,6 +234,12 @@
             ffprobe = "-version";
             pdfinfo = "-v";
             pdftoppm = "-v";
+            pdftotext = "-v";
+            pandoc = "--version";
+            lynx = "-version";
+            catdoc = "-V";
+            catppt = "-V";
+            xls2csv = "-V";
           };
           runProgram = prog:
             if prog == "webp-frames"
@@ -272,9 +281,16 @@
               '') unlisted}
             '';
 
+          # The same, built as a consumer that reads text builds it.
+          textListed = [ "imagemagick" "webp-frames" "poppler" "pandoc" "lynx" "catdoc" ];
+          textDir = toolDir { inherit system; tools = textListed; };
+          textProbe = probeWith (ldflags { inherit system; tools = textListed; });
+          textClosure = pkgs.closureInfo { rootPaths = [ textProbe ]; };
+
           closureCheck = pkgs.runCommand "winnow-media-closure-check" { } ''
             ${probeCheck { name = "without poppler"; inherit probe closure; dir = probeDir; listed = probeTools; }}
             ${probeCheck { name = "with poppler"; probe = renderProbe; closure = renderClosure; dir = renderDir; listed = renderTools; }}
+            ${probeCheck { name = "with the text tools"; probe = textProbe; closure = textClosure; dir = textDir; listed = textListed; }}
             touch $out
           '';
         in

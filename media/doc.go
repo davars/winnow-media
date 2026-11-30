@@ -116,8 +116,9 @@
 // Text in a PDF whose fonts are not embedded, and in an SVG, is drawn with the
 // host's fonts (see Determinism).
 //
-// Under the sandbox, render runs are also confined to their files where the
-// kernel has Landlock; see Hostile input. [Processor.Confinement] reports
+// Under the sandbox, render runs, and the runs of the programs that read text,
+// are also confined to their files where the kernel has Landlock; see
+// Hostile input. [Processor.Confinement] reports
 // whether they are, and at which Landlock ABI, and [Config.RequireConfinement]
 // makes NewProcessor fail where they cannot be.
 //
@@ -158,8 +159,15 @@
 // which reader read it. A nil Config.TextTypes reads none and leaves the
 // Processor as it was before text existed.
 //
-// Readers of zip packages and messages run in this process, under limits the
-// library owns: a package of more than 10,000 entries, or whose entries
+// A PDF is read by pdftotext, a word processor, e-book or RTF file by pandoc,
+// HTML by lynx, and a Word, Excel or PowerPoint 97 file by catdoc, catppt or
+// xls2csv, each with the arguments the library fixes: explicit input formats,
+// since an input has no extension to choose by, no wrapping, UTF-8 output
+// and, for pandoc, a heap ceiling of an eighth of the call's address space
+// and at most 1 GiB, so that an input that sends the reader into a runaway
+// ends with its own error. Their runs are sandboxed as any run is, and
+// confined as render runs are (see Hostile input). Readers of zip packages
+// and messages run in this process, under limits the library owns: a package of more than 10,000 entries, or whose entries
 // decompress to more than 256 MiB together, is refused with [ErrTooLarge],
 // whatever the sizes it declares, as is one whose end-of-central-directory
 // record declares more than 10,000 entries (it is checked before the directory
@@ -224,7 +232,11 @@
 //     denies every delegate and indirect read; ffmpeg may open only the
 //     input, with the demuxer of its type, and follows no reference to
 //     another file or to the network. [NewProcessor] reads the policy back
-//     and fails unless it is the only one in effect.
+//     and fails unless it is the only one in effect. Pandoc, which reads the
+//     text of a word processor, e-book, RTF, LaTeX or DocBook file, runs with
+//     its own --sandbox, so it follows no reference in its input (a LaTeX
+//     \input or \include, an XML external entity or XInclude) to another file
+//     or the network, whether or not the host confines the run.
 //   - A tool starts with a fixed environment, the input, and its standard
 //     streams, and nothing else of the calling process.
 //   - A tool cannot create a socket (socket, socketpair and io_uring are
@@ -251,9 +263,12 @@
 // external stream, a font or CMap path, an attachment or a link action is not
 // followed, and the sandbox's socket denial closes the network.
 //
-// A transcode run is confined in the same way, exactly where
-// [Processor.Confinement] says render runs are, so not when
-// [Config.RenderTypes] is empty. It may also read the host's NUMA topology,
+// A text reader's program run is confined in the same way: it reads its
+// program, libraries and the one input, and writes nothing but its standard
+// output and a directory of its own. A transcode run is confined in the same
+// way, exactly where [Processor.Confinement] says render runs are, so not when
+// both [Config.RenderTypes] is empty and no type in [Config.TextTypes] is read
+// by a program. It may also read the host's NUMA topology,
 // from which an encoder sizes its threads, and writes only in its output
 // directory.
 //

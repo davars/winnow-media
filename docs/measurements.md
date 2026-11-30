@@ -239,7 +239,7 @@ has not been re-measured.
 What the poppler tool adds to a binary's runtime closure, measured on the
 nixpkgs revision `flake.lock` locked at the time (poppler 26.11.0, ImageMagick
 7.1.2-35, ffmpeg-headless 8.1.3), as the sum of `nix path-info` NAR sizes. The
-flake links only `pdfinfo` and `pdftoppm` from `poppler-utils`.
+flake links only `pdfinfo`, `pdftoppm` and `pdftotext` from `poppler-utils`.
 
 | Closure | Paths | Size |
 |---|---|---|
@@ -253,6 +253,33 @@ links is already in ImageMagick's closure, among it the `fontconfig`,
 figures are a measurement, not a check: the flake's closure check asserts only
 which programs a consumer's binary resolves and that a tool it does not list
 is absent.
+
+## Text extraction
+
+The programs that read text, each linked only by a binary that names its
+tool. Closure sizes are `nix path-info -S` of the package on the nixpkgs
+revision `flake.lock` locked at the time (pandoc-cli 3.7.0.2, lynx 2.9.2,
+catdoc 0.95, poppler 26.11.0), each on its own and so counting what the
+others share:
+
+| Tool | Closure |
+|---|---|
+| `pandoc` | 283.5 MiB |
+| `lynx` | 68.2 MiB |
+| `catdoc` (`catdoc`, `catppt`, `xls2csv`) | 36.6 MiB |
+| `poppler` (adds `pdftotext`) | 143.5 MiB |
+
+**The heap ceiling.** Pandoc's markdown reader, which is what it falls back
+to for an input with no extension and no format, backtracks without end on a
+binary file: a 10 KiB docx read that way exhausted a 256 MiB heap in under a
+second, and with no ceiling and no address space limit it took 60 GB of
+resident memory before the host's OOM killer stopped it. The library always
+passes `+RTS -M` (an eighth of the call's address space, at most 1 GiB: 1 GiB
+at the defaults) and runs pandoc under the sandbox's address space limit.
+With the ceiling the same run ends at once with exit status 251 and
+"Heap exhausted"; with the ceiling removed and the address space limit of
+2 GiB left, it ends in about six seconds with "out of memory"
+(`TestPandocHeapCeilingStopsARunaway`).
 
 ## Rendering
 
