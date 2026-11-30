@@ -1,8 +1,10 @@
 package media
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"syscall"
 )
@@ -15,15 +17,18 @@ var (
 	// bytes or OpenOptions.Type name it, is not in Config.Types, or when its
 	// bytes are of no type the package recognizes; and by OpenDocument and
 	// RenderSVG for a file that is not of a type Config.RenderTypes lists and
-	// names. Retrying the same call cannot succeed; for a type its bytes do not
+	// names, and by ExtractText for a type not in Config.TextTypes or a file
+	// whose bytes are not of the type named. Retrying the same call cannot succeed; for a type its bytes do not
 	// identify (see Types), naming it in OpenOptions.Type can.
 	ErrUnsupportedType = errors.New("unsupported media type")
 
 	// ErrTooLarge is returned when an input, or the work a call asks of it,
 	// is over a limit: one of Config.Caps, a fixed limit listed at Caps,
 	// Resources.Disk, for the sampled frames of a video call and for an
-	// animation too large to write as one file, or a transcode's
-	// TranscodeLimits.OutputBytes. Retrying the same call on the same
+	// animation too large to write as one file, a transcode's
+	// TranscodeLimits.OutputBytes, or a file ExtractText reads that is over
+	// 256 MiB or a zip package over its entry or decompressed-size limit.
+	// Retrying the same call on the same
 	// Processor cannot succeed; a smaller selection or Encoding, or higher
 	// limits, may.
 	ErrTooLarge = errors.New("input too large")
@@ -31,14 +36,16 @@ var (
 	// ErrTimeLimit is returned when a tool run reached a time limit:
 	// ImageMagick's limit for one image (Resources.TimeLimit), the sandbox's
 	// CPU-time limit (Resources.CPUTime, or a transcode's
-	// TranscodeLimits.CPUTime), a transcode's TranscodeLimits.WallTime, or a
+	// TranscodeLimits.CPUTime or a text extraction's TextLimits.CPUTime), a
+	// transcode's TranscodeLimits.WallTime, a text extraction's
+	// TextLimits.WallTime, or a
 	// frame compositor's wait of Resources.TimeLimit for a frame to be
 	// consumed. It wraps the run's *ToolError when the tool failed. A retry
 	// can succeed with larger limits or on a less loaded host.
 	ErrTimeLimit = errors.New("time limit exceeded")
 
-	// ErrClosed is returned by Open, OpenDocument and RenderSVG on a closed
-	// Processor, by Encode and Transcode on a closed Source and by Render on a
+	// ErrClosed is returned by Open, OpenDocument, RenderSVG and ExtractText on
+	// a closed Processor, by Encode and Transcode on a closed Source and by Render on a
 	// closed Document. Retrying cannot succeed; open a new Source or create a new
 	// Processor.
 	ErrClosed = errors.New("closed")
@@ -51,6 +58,15 @@ var (
 	// expected result when a file is replaced under a long-lived Source. Retrying on the same Source
 	// cannot succeed; opening the file again can.
 	ErrInputChanged = errors.New("input changed")
+
+	// ErrMalformed is returned by ExtractText when the file is of the type
+	// it was read as, as far as its bytes say, but cannot be read as it:
+	// ill-formed XML, a package without a part its type requires, or a
+	// message with a malformed header or no multipart boundary. It is the
+	// file that is wrong, not the call, and not the host: an operating system
+	// error, a tool's failure (a *ToolError) and a limit (ErrTooLarge) are
+	// not it. Retrying the same call cannot succeed.
+	ErrMalformed = errors.New("malformed input")
 
 	// ErrInvalidRequest is returned when the call is wrong rather than the
 	// file's content: an input path that is not a regular file (a directory,
@@ -66,6 +82,46 @@ var (
 	// Retrying the same call cannot succeed.
 	ErrInvalidRequest = errors.New("invalid request")
 )
+
+// malformed returns err as a failure of the file to be read as its type,
+// wrapping ErrMalformed and err, unless err is not the file's fault: a read
+// of the input that failed, the caller's context ending, or a limit.
+func malformed(err error) error {
+	var re *readError
+	if errors.As(err, &re) || errors.Is(err, ErrTooLarge) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrMalformed, err)
+}
+
+// readError is a failure to read the input, which says nothing about its
+// bytes: the host's error, which a retry may not repeat.
+type readError struct{ err error }
+
+func (e *readError) Error() string { return "reading the input: " + withoutPath(e.err).Error() }
+func (e *readError) Unwrap() error { return e.err }
+
+// faultReaderAt marks the failures of r as readErrors. The end of the data is
+// not one: a short input is the input's own fault.
+type faultReaderAt struct{ r io.ReaderAt }
+
+func (f faultReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	n, err := f.r.ReadAt(p, off)
+	var re *readError
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF && !errors.As(err, &re) &&
+		!errors.Is(err, ErrTooLarge) {
+		err = &readError{err}
+	}
+	return n, err
+}
+
+// faultsOf returns r with its failures marked.
+func faultsOf(r io.ReaderAt) io.ReaderAt {
+	if f, ok := r.(faultReaderAt); ok {
+		return f
+	}
+	return faultReaderAt{r}
+}
 
 // invalid returns an error wrapping ErrInvalidRequest, with the message.
 func invalid(format string, args ...any) error {

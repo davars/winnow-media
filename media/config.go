@@ -27,6 +27,11 @@ type Config struct {
 	// the sandbox, where it does not; RequireConfinement refuses such a host
 	// and Processor.Confinement reports which case holds.
 	RenderTypes []string
+	// TextTypes are the media types the Processor reads through ExtractText,
+	// each one that TextTypes() lists; naming any other is an error from
+	// NewProcessor. Nil or empty reads none, which leaves the Processor as
+	// v1.2 made it, and needs no further program.
+	TextTypes []string
 	// RequireConfinement makes NewProcessor fail, when RenderTypes is not
 	// empty, unless render runs are confined to their files: where the kernel
 	// has no usable Landlock, and with Unsandboxed. It has no effect without
