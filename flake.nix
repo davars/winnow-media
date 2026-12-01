@@ -80,7 +80,7 @@
       # The release version, exported as lib.version. The commit that is
       # tagged vX.Y.Z carries version "X.Y.Z"; the next commit moves it to a
       # "-dev" value, so an untagged commit never matches a tag.
-      version = "1.3.0";
+      version = "1.3.1-dev";
 
       modulePath = "github.com/davars/winnow-media";
 
