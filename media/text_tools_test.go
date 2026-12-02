@@ -268,12 +268,31 @@ func TestExtractTextLegacyOffice(t *testing.T) {
 	if text.Reader != "xls2csv" || !strings.Contains(body, `"porcupine","3"`) {
 		t.Errorf("xls: text = %+v, body %q", text, body)
 	}
-	// catppt misses the slide text ("porcupine sentinel slide") of every deck
-	// and exits 0. A non-empty result means catppt was fixed: update this
-	// test, and the readers' revision with it.
+	text, body = mustExtract(t, p, typePPT, fixture(t, "powerpoint97.ppt"), TextOptions{})
+	if text.Reader != "catppt" || !strings.Contains(body, "porcupine sentinel slide") {
+		t.Errorf("ppt: text = %+v, body %q", text, body)
+	}
+	// catppt writes non-ASCII slide text as UTF-8 whatever the locale. The
+	// replacement has as many UTF-16 units as the text it replaces, so every
+	// record and stream keeps its length.
+	const wide = "porcupine café—世界· slide"
+	encode := func(s string) []byte {
+		var b []byte
+		for _, u := range utf16.Encode([]rune(s)) {
+			b = binary.LittleEndian.AppendUint16(b, u)
+		}
+		return b
+	}
+	deck := bytes.Replace(fixture(t, "powerpoint97.ppt"), encode("porcupine sentinel slide"), encode(wide), 1)
+	text, body = mustExtract(t, p, typePPT, deck, TextOptions{})
+	if text.Reader != "catppt" || !strings.Contains(body, wide) {
+		t.Errorf("ppt (non-ASCII): text = %+v, body %q, want %q", text, body, wide)
+	}
+	// catppt reads only the slide list's text, not text inside drawing
+	// shapes, which is where LibreOffice writes a slide's text.
 	text, body = mustExtract(t, p, typePPT, fixture(t, "deck97.ppt"), TextOptions{})
 	if text.Reader != "catppt" || body != "" {
-		t.Errorf("ppt: text = %+v, body %q; want catppt's empty output", text, body)
+		t.Errorf("ppt (drawing text): text = %+v, body %q; want empty", text, body)
 	}
 }
 
@@ -362,7 +381,7 @@ func TestExtractTextArgv(t *testing.T) {
 		{"text-pandoc-fb2", "application/x-fictionbook+xml", func() []byte { return fixture(t, "sample.fb2") }},
 		{"text-lynx", typeHTML, func() []byte { return []byte("<html><body><p>porcupine sentinel</p></body></html>") }},
 		{"text-catdoc", typeDOC, func() []byte { return fixture(t, "word97.doc") }},
-		{"text-catppt", typePPT, func() []byte { return fixture(t, "deck97.ppt") }},
+		{"text-catppt", typePPT, func() []byte { return fixture(t, "powerpoint97.ppt") }},
 		{"text-xls2csv", typeXLS, func() []byte { return fixture(t, "sheet97.xls") }},
 	}
 	for _, c := range cases {

@@ -20,7 +20,12 @@
         poppler = { package = pkgs: pkgs.poppler-utils; programs = [ "pdfinfo" "pdftoppm" "pdftotext" ]; };
         pandoc = { package = pkgs: pkgs.pandoc; programs = [ "pandoc" ]; };
         lynx = { package = pkgs: pkgs.lynx; programs = [ "lynx" ]; };
-        catdoc = { package = pkgs: pkgs.catdoc; programs = [ "catdoc" "catppt" "xls2csv" ]; };
+        # catdoc 0.95 stops reading an OLE directory at the first entry name
+        # longer than 32 bytes (e.g. \005SummaryInformation, PowerPoint
+        # Document), which empties .ppt text and makes catdoc reject
+        # LibreOffice-layout .doc files; Debian carries the equivalent fix
+        # (06-Fix_OLENAMELENGTH). The patch raises the limit to 64.
+        catdoc = { package = pkgs: pkgs.catdoc.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ./tools/catdoc/ole-name-length.patch ]; }); programs = [ "catdoc" "catppt" "xls2csv" ]; };
         # webp-frames links the pinned libwebp, the build ImageMagick links.
         webp-frames = {
           package = pkgs: pkgs.stdenv.mkDerivation {

@@ -172,6 +172,9 @@ are rendered, and `webp-frames`, which no distribution ships:
 build it from a checkout of this repository, against the libwebp your
 ImageMagick uses and with its development headers, from the same revision as
 the module, since the program and the library are versioned together.
+catdoc 0.95 needs the OLE name-length fix (this flake's patch,
+`tools/catdoc/ole-name-length.patch`, or Debian's 06-Fix_OLENAMELENGTH);
+without it `.ppt` text is empty and LibreOffice-layout `.doc` files fail.
 
 ```sh
 cc -O2 -o webp-frames tools/webp-frames/webp-frames.c -lwebpdemux -lwebp
@@ -230,7 +233,7 @@ section says how to structure the tests.
 and `aarch64-darwin`; `checks`, `apps` and `devShells` are Linux only.
 
 - `packages.<system>.<tool>` for `ffmpeg`, `imagemagick`, `poppler`,
-  `pandoc`, `lynx`, `catdoc` and `webp-frames`. `ffmpeg` is nixpkgs' `ffmpeg-headless` (`ffmpeg` and
+  `pandoc`, `lynx`, `catdoc` (patched for OLE name length) and `webp-frames`. `ffmpeg` is nixpkgs' `ffmpeg-headless` (`ffmpeg` and
   `ffprobe`), `imagemagick` is nixpkgs' build, `poppler` is nixpkgs'
   `poppler-utils`, and `webp-frames` is built here against the libwebp that
   ImageMagick links.

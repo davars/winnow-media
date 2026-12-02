@@ -56,7 +56,7 @@ func init() {
 		typeHTML:                        lynxReader(),
 		typeXHTML:                       lynxReader(),
 		typeDOC:                         {name: "catdoc", tool: "catdoc", gate: gateOLE("WordDocument"), args: func(ref, _ string) []string { return []string{"-d", "utf-8", ref} }},
-		typePPT:                         {name: "catppt", tool: "catppt", gate: gateOLE("PowerPoint Document"), args: func(ref, _ string) []string { return []string{ref} }},
+		typePPT:                         {name: "catppt", tool: "catppt", gate: gateOLE("PowerPoint Document"), args: func(ref, _ string) []string { return []string{"-d", "utf-8", ref} }},
 		typeXLS:                         {name: "xls2csv", tool: "xls2csv", gate: gateOLE("Workbook", "Book"), args: func(ref, _ string) []string { return []string{"-d", "utf-8", ref} }},
 	} {
 		textReaders[typ] = r

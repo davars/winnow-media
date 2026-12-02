@@ -2,7 +2,10 @@
 	{
 		"tool": "catppt",
 		"argv": [
+			"-d",
+			"utf-8",
 			"/dev/fd/3"
-		]
+		],
+		"stdout": "porcupine sentinel slide\n\f"
 	}
 ]

@@ -1,3 +1,5 @@
 "catppt"
+"-d"
+"utf-8"
 "/dev/fd/3"
 
