@@ -623,8 +623,7 @@ func composeWithScript(t *testing.T, p *Processor, body string) error {
 		return err
 	case <-time.After(5 * time.Second):
 		cancel()
-		<-done
-		t.Fatal("composeFrames did not return within 5s")
+		t.Fatalf("composeFrames did not return within 5s (then: %v)", <-done)
 		return nil
 	}
 }
