@@ -211,8 +211,8 @@ func TestCloseWaitsForAnOpenInProgress(t *testing.T) {
 	closed := make(chan error, 1)
 	go func() { closed <- p.Close() }()
 	select {
-	case <-closed:
-		t.Fatal("Close returned while an Open was running")
+	case err := <-closed:
+		t.Fatalf("Close returned while an Open was running (err = %v)", err)
 	case <-time.After(200 * time.Millisecond):
 	}
 	release()
