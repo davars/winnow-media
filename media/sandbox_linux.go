@@ -47,8 +47,8 @@ const (
 	processHeadroom = 512
 )
 
-// inputHelperFD is the descriptor the helper receives the input on: after the
-// status and lifeline descriptors.
+// inputHelperFD is the descriptor the helper receives its first input on:
+// after the status and lifeline descriptors. The next inputs follow it.
 const inputHelperFD = 5
 
 type limitSpec struct {
@@ -94,11 +94,13 @@ type helperConfig struct {
 	Args  []string
 	Env   []string
 	Dir   string
-	// Input is the file the tool inherits as descriptor 3. It travels
-	// as the helper's descriptor inputHelperFD, not in the JSON.
-	Input *os.File `json:"-"`
-	// HasInput tells the helper that descriptor inputHelperFD is the input.
-	HasInput bool
+	// Inputs are the files the tool inherits as descriptors 3 and on. They
+	// travel as the helper's descriptors inputHelperFD and on, not in the
+	// JSON.
+	Inputs []*os.File `json:"-"`
+	// InputCount tells the helper how many descriptors from inputHelperFD on
+	// are inputs.
+	InputCount int
 	// Limits are the resource limits the helper applies to itself.
 	Limits rlimits
 	// Confine, when not nil, confines the helper's thread, and so the tool,
@@ -233,10 +235,8 @@ func runHelper(ctx context.Context, cfg helperConfig, stdout, stderr io.Writer) 
 	cmd.Args = []string{"winnow-media-sandbox"}
 	cmd.Env = []string{helperEnv + "=1"}
 	cmd.ExtraFiles = []*os.File{statusW, lifeR}
-	if cfg.Input != nil {
-		cmd.ExtraFiles = append(cmd.ExtraFiles, cfg.Input)
-		cfg.HasInput = true
-	}
+	cmd.ExtraFiles = append(cmd.ExtraFiles, cfg.Inputs...)
+	cfg.InputCount = len(cfg.Inputs)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.Cancel = func() error { return lifeW.Close() }
 	cmd.WaitDelay = 5 * time.Second
@@ -273,7 +273,7 @@ func sandboxRunner(limits rlimits) runner {
 			l = *spec.Limits
 		}
 		res, err := runHelper(ctx, helperConfig{
-			Tool: spec.Tool, Args: spec.Args, Env: spec.Env, Dir: spec.Dir, Input: spec.Input, Limits: l,
+			Tool: spec.Tool, Args: spec.Args, Env: spec.Env, Dir: spec.Dir, Inputs: spec.Inputs, Limits: l,
 			Confine: spec.Confine,
 		}, stdout, stderr)
 		if err != nil {
@@ -295,7 +295,7 @@ func (r helperResult) toolResult() toolResult {
 // the tool as its child and then removes every process left under it. It
 // reads its configuration from descriptor 4, writes its report to
 // descriptor 3 and does not return. The tool inherits descriptors 0, 1 and 2,
-// and the input, when there is one, as descriptor 3.
+// and the inputs, when there are any, as descriptors 3 and on.
 func helperMain() {
 	// Pdeathsig fires when the thread that started the tool exits, so the
 	// thread must live as long as the helper.
@@ -335,11 +335,11 @@ func helperRun(cfg helperConfig, life *os.File) helperResult {
 		return helperResult{Err: err.Error()}
 	}
 	if cfg.Confine != nil && cfg.Fault != "confine" {
-		inputFD := -1
-		if cfg.HasInput {
-			inputFD = inputHelperFD
+		inputFDs := make([]int, cfg.InputCount)
+		for i := range inputFDs {
+			inputFDs[i] = inputHelperFD + i
 		}
-		if err := cfg.Confine.apply(inputFD); err != nil {
+		if err := cfg.Confine.apply(inputFDs); err != nil {
 			return helperResult{Err: fmt.Sprintf("confining the tool: %v", err)}
 		}
 		if _, _, e := syscall.RawSyscall(unix.SYS_PRCTL, unix.PR_SET_DUMPABLE, 0, 0); e != 0 {
@@ -366,8 +366,8 @@ func helperRun(cfg helperConfig, life *os.File) helperResult {
 
 	cmd := exec.Command(cfg.Tool, cfg.Args...)
 	cmd.Env, cmd.Dir = cfg.Env, cfg.Dir
-	if cfg.HasInput {
-		cmd.ExtraFiles = []*os.File{os.NewFile(inputHelperFD, "input")}
+	for i := range cfg.InputCount {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, os.NewFile(uintptr(inputHelperFD+i), "input"))
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}

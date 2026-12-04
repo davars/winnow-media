@@ -136,7 +136,7 @@ func confinedRun(t *testing.T, c *confinement, in *os.File, args ...string) stri
 		c.Exec = append(c.Exec, nixStore)
 	}
 	var out, errOut strings.Builder
-	spec := runSpec{Tool: self, Args: append([]string{"--tool"}, args...), Env: []string{}, Dir: p.dir, Input: in, Confine: c}
+	spec := runSpec{Tool: self, Args: append([]string{"--tool"}, args...), Env: []string{}, Dir: p.dir, Inputs: []*os.File{in}, Confine: c}
 	res, err := p.start(context.Background(), spec, &out, &errOut)
 	if err != nil || res.Err != "" || res.Code != 0 || res.Signal != 0 {
 		t.Fatalf("confined run of %v: %+v, %v (stderr %q)", args, res, err, errOut.String())

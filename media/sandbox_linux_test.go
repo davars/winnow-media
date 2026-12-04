@@ -741,7 +741,7 @@ func TestSandboxHandsTheToolTheInputOnDescriptorThree(t *testing.T) {
 	}
 	var out strings.Builder
 	script := "read -r a <" + inputFDPath + "; read -r b <" + inputFDPath + "; echo $a $b; for f in /proc/self/fd/*; do echo ${f##*/}; done"
-	spec := runSpec{Tool: sh, Args: []string{"-c", script}, Env: []string{}, Dir: t.TempDir(), Input: f}
+	spec := runSpec{Tool: sh, Args: []string{"-c", script}, Env: []string{}, Dir: t.TempDir(), Inputs: []*os.File{f}}
 	var errOut strings.Builder
 	if _, err := sandboxRunner(rlimitsFor(Resources{}.withDefaults()))(context.Background(), spec, &out, &errOut); err != nil {
 		t.Fatal(err)
@@ -997,5 +997,74 @@ func TestCompositorThatTimesOutWaitingIsErrTimeLimit(t *testing.T) {
 	}
 	if err := composeWithScript(t, p, "echo 'something else' >&2\nexit 1\n"); errors.Is(err, ErrTimeLimit) {
 		t.Errorf("another compositor failure is ErrTimeLimit: %v", err)
+	}
+}
+
+// A run with several inputs gives each its own descriptor, from 3 in order,
+// and a confined run may read each of them and no other file.
+func TestSandboxHandsTheToolEachInputOnItsDescriptor(t *testing.T) {
+	skipShort(t)
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal("sh is not available; run the tests under nix develop")
+	}
+	dir := t.TempDir()
+	var inputs []*os.File
+	for i, content := range []string{"alpha", "beta", "gamma"} {
+		path := filepath.Join(dir, "in"+strconv.Itoa(i))
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = f.Close() }()
+		inputs = append(inputs, f)
+	}
+	other := filepath.Join(dir, "other")
+	if err := os.WriteFile(other, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := "for i in 0 1 2; do read -r x </dev/fd/$((3 + i)); printf '%s ' $x; done; read -r y <" + other + "; printf '%s' $y"
+	run := func(confine *confinement) string {
+		var out, errOut strings.Builder
+		spec := runSpec{Tool: sh, Args: []string{"-c", script}, Env: []string{}, Dir: dir, Inputs: inputs, Confine: confine}
+		if _, err := sandboxRunner(rlimitsFor(Resources{}.withDefaults()))(context.Background(), spec, &out, &errOut); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if got := run(nil); got != "alpha beta gamma secret" {
+		t.Errorf("unconfined run printed %q, want each input and then the other file", got)
+	}
+	if _, err := probeConfinement(context.Background(), dir, rlimitsFor(Resources{}.withDefaults())); err != nil {
+		t.Skipf("no Landlock here: %v", err)
+	}
+	c := &confinement{Exec: []string{"/nix/store", "/usr", "/lib", "/lib64", "/bin"}, Read: []string{"/proc", "/dev/urandom"}, Write: []string{"/dev/null"}, Input: true}
+	if got := run(c); got != "alpha beta gamma " {
+		t.Errorf("confined run printed %q, want each input and not the other file", got)
+	}
+}
+
+func TestRequireInputRefusesDescriptorsTheRunLacks(t *testing.T) {
+	two := []*os.File{nil, nil}
+	for _, tc := range []struct {
+		inputs []*os.File
+		arg    string
+		ok     bool
+	}{
+		{nil, "/dev/fd/3", false},
+		{nil, "plain", true},
+		{two, "/dev/fd/3", true},
+		{two, "/dev/fd/4", true},
+		{two, "/dev/fd/5", false},
+		{two, "-i/dev/fd/9", false},
+		{two, "/dev/fd/1", true},
+	} {
+		if err := requireInput(tc.inputs, []string{tc.arg}); (err == nil) != tc.ok {
+			t.Errorf("%d inputs, argument %q: err = %v, want ok = %v", len(tc.inputs), tc.arg, err, tc.ok)
+		}
 	}
 }

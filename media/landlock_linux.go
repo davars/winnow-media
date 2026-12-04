@@ -54,9 +54,9 @@ func landlockABI() (int, error) {
 
 // apply confines the calling thread, and so every process it starts after,
 // to c. The thread must be one that starts the confined process, which the
-// helper's locked thread is. inputFD is the descriptor holding the input, or
-// -1 for a run with none. It needs no_new_privs.
-func (c *confinement) apply(inputFD int) error {
+// helper's locked thread is. inputFDs are the descriptors holding the inputs.
+// It needs no_new_privs.
+func (c *confinement) apply(inputFDs []int) error {
 	abi, err := landlockABI()
 	if err != nil {
 		return err
@@ -89,9 +89,11 @@ func (c *confinement) apply(inputFD int) error {
 			}
 		}
 	}
-	if c.Input && inputFD >= 0 {
-		if err := addRule(int(rs), inputFD, unix.LANDLOCK_ACCESS_FS_READ_FILE, handled); err != nil {
-			return fmt.Errorf("allowing the input: %w", err)
+	if c.Input {
+		for _, fd := range inputFDs {
+			if err := addRule(int(rs), fd, unix.LANDLOCK_ACCESS_FS_READ_FILE, handled); err != nil {
+				return fmt.Errorf("allowing the input: %w", err)
+			}
 		}
 	}
 	if _, _, e := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, rs, 0, 0); e != 0 {

@@ -18,10 +18,10 @@ type runSpec struct {
 	Args []string
 	Env  []string
 	Dir  string
-	// Input, when not nil, is a regular file the process inherits as
-	// descriptor 3, open for reading. The caller keeps it open until the run
-	// ends; the runner does not close it.
-	Input *os.File
+	// Inputs are regular files the process inherits, open for reading, as
+	// descriptors 3 and on in order. The caller keeps them open until the run
+	// ends; the runner does not close them.
+	Inputs []*os.File
 	// Confine, when not nil, limits the files the process can reach to those
 	// it lists. The sandbox runner applies it; the direct runner does not.
 	Confine *confinement
@@ -99,14 +99,24 @@ func withRenderRun(ctx context.Context, rr renderRun) context.Context {
 // Processor's render runs are (see Processor.Confinement); any other works in
 // a directory of its own that it removes.
 func (p *Processor) runTool(ctx context.Context, in *os.File, name string, args ...string) (runResult, error) {
+	var inputs []*os.File
+	if in != nil {
+		inputs = []*os.File{in}
+	}
+	return p.runToolOn(ctx, inputs, name, args...)
+}
+
+// runToolOn is runTool with several inputs, which the tool inherits as
+// descriptors 3 and on.
+func (p *Processor) runToolOn(ctx context.Context, inputs []*os.File, name string, args ...string) (runResult, error) {
 	path, ok := p.tools[name]
 	if !ok {
 		return runResult{}, fmt.Errorf("unknown tool %q", name)
 	}
-	if err := requireInput(in, args); err != nil {
+	if err := requireInput(inputs, args); err != nil {
 		return runResult{}, err
 	}
-	spec := runSpec{Tool: path, Args: args, Dir: p.dir, Input: in}
+	spec := runSpec{Tool: path, Args: args, Dir: p.dir, Inputs: inputs}
 	if rr, ok := ctx.Value(renderRunKey{}).(renderRun); ok {
 		spec.Env, spec.Dir = append(p.environFor(rr.dir, cmp.Or(rr.policyDir, p.dir)), rr.env...), rr.dir
 		extra := rr.read
@@ -170,7 +180,11 @@ func runError(ctx context.Context, name string, res toolResult, err error, tail 
 // path of each frame as the compositor finishes it; if it fails the compositor
 // is stopped and its error returned. The usage returned covers the compositor.
 func (p *Processor) composeFrames(ctx context.Context, in *os.File, req composeRequest, onFrame func(composedFrame) error) (*Usage, error) {
-	if err := requireInput(in, req.args()); err != nil {
+	var inputs []*os.File
+	if in != nil {
+		inputs = []*os.File{in}
+	}
+	if err := requireInput(inputs, req.args()); err != nil {
 		return nil, err
 	}
 	tmp, err := p.runTempDir()
@@ -178,7 +192,7 @@ func (p *Processor) composeFrames(ctx context.Context, in *os.File, req composeR
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	spec := runSpec{Args: req.args(), Dir: p.dir, Input: in}
+	spec := runSpec{Args: req.args(), Dir: p.dir, Inputs: inputs}
 	name := "gif compositor"
 	if req.external != "" {
 		path, ok := p.tools[req.external]

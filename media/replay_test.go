@@ -254,8 +254,8 @@ func compositeInProcess(next runner) runner {
 		// The process reads its input as descriptor 3; here the file is
 		// opened by its own path.
 		args := slices.Clone(spec.Args)
-		if spec.Input != nil && len(args) > 0 && args[0] == inputFDPath {
-			args[0] = spec.Input.Name()
+		if len(spec.Inputs) > 0 && len(args) > 0 && args[0] == inputFDPath {
+			args[0] = spec.Inputs[0].Name()
 		}
 		if err := runCompositor(args, stdout); err != nil {
 			_, _ = io.WriteString(stderr, err.Error())
