@@ -1045,6 +1045,11 @@ func TestSandboxHandsTheToolEachInputOnItsDescriptor(t *testing.T) {
 		if extra > 1 {
 			t.Errorf("the tool holds descriptors %v, want only 0 to 5", strings.Fields(listing))
 		}
+		for _, fd := range []string{"3", "4", "5"} {
+			if !slices.Contains(strings.Fields(listing), fd) {
+				t.Errorf("the tool's descriptors %v lack %s", strings.Fields(listing), fd)
+			}
+		}
 		return got
 	}
 	if got := run(nil); got != "alpha beta gamma secret" {

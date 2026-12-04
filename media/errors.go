@@ -18,8 +18,9 @@ var (
 	// bytes are of no type the package recognizes; and by OpenDocument and
 	// RenderSVG for a file that is not of a type Config.RenderTypes lists and
 	// names, by ExtractText for a type not in Config.TextTypes or a file
-	// whose bytes are not of the type named, and by ProbeStreams for a file
-	// of no container among the demuxers it may use. Retrying the same call cannot succeed; for a type its bytes do not
+	// whose bytes are not of the type named, by ReadMetadata as the error of
+	// a file exiftool found no type for, and by ProbeStreams for a file of no
+	// container among the demuxers it may use. Retrying the same call cannot succeed; for a type its bytes do not
 	// identify (see Types), naming it in OpenOptions.Type can.
 	ErrUnsupportedType = errors.New("unsupported media type")
 
@@ -43,7 +44,7 @@ var (
 	// TranscodeLimits.CPUTime or a text extraction's TextLimits.CPUTime), a
 	// transcode's TranscodeLimits.WallTime, a text extraction's
 	// TextLimits.WallTime, a run of DetectType or ReadMetadata that passed
-	// BatchLimits.WallTime or its default, ProbeStreams' WallTime, or a
+	// BatchLimits.WallTime or BatchLimits.CPUTime or their defaults, ProbeStreams' WallTime, or a
 	// frame compositor's wait of Resources.TimeLimit for a frame to be
 	// consumed. It wraps the run's *ToolError when the tool failed. A retry
 	// can succeed with larger limits or on a less loaded host.
@@ -65,7 +66,8 @@ var (
 	// cannot succeed; opening the file again can.
 	ErrInputChanged = errors.New("input changed")
 
-	// ErrMalformed is returned by ExtractText, and as the error of one file of
+	// ErrMalformed is returned by ExtractText and ProbeStreams (for a container
+	// a demuxer recognized and failed to read), and as the error of one file of
 	// ReadMetadata when exiftool reports one for it, when the file is of the type
 	// it was read as, as far as its bytes say, but cannot be read as it:
 	// ill-formed XML, a package without a part its type requires, or a

@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -97,8 +98,9 @@ func probeFormats() []string {
 // demuxers of opts.Formats, so a file that names another input (a playlist,
 // a URL) or is of another container is not followed or read; it is refused with
 // ErrUnsupportedType when ffprobe finds no container among the demuxers, and
-// with ErrMalformed when it finds one and cannot read the file as it, as with a
-// truncated MP4. An empty Formats, other than nil, and a negative WallTime are
+// with ErrMalformed when a demuxer recognizes the file and fails to read it, as
+// with a truncated MP4 or Matroska file. A demuxer that fails without saying why
+// (a truncated AVI) is not told from no container, and is ErrUnsupportedType. An empty Formats, other than nil, and a negative WallTime are
 // refused with ErrInvalidRequest. Other errors wrap ErrClosed, ErrTooLarge
 // (more than ffprobe's output cap), ErrTimeLimit, ErrInputChanged, or are a
 // *ToolError.
@@ -220,16 +222,24 @@ func parseProbeRate(s string) Rate {
 // that recognized the file reports it.
 var demuxerLine = regexp.MustCompile(`(?m)^\[[a-z0-9_,]+ @ `)
 
-// probeError classifies a failed ffprobe run: a container outside the
-// demuxers it was given, or no container at all, is ErrUnsupportedType; one a
-// demuxer recognized and could not read is ErrMalformed.
+// probeError classifies a failed ffprobe run. A container a demuxer
+// recognized and then failed to read (it names itself in the log) is
+// ErrMalformed, whatever the failure: invalid data, a premature end, an I/O
+// error. A container outside the demuxers it was given, or none recognized, is
+// ErrUnsupportedType. A demuxer that fails without logging, as the AVI one
+// does on a truncated header, is not told from no container.
 func probeError(err error) error {
-	if !probeRefused(err) {
+	var te *ToolError
+	if !errors.As(err, &te) || te.Signal != 0 || te.ExitCode <= 0 || errors.Is(err, ErrTimeLimit) {
 		return err
 	}
-	stderr := string(Stderr(err))
-	if !strings.Contains(stderr, "not on whitelist") && demuxerLine.MatchString(stderr) {
+	stderr := string(te.Stderr)
+	switch {
+	case strings.Contains(stderr, "not on whitelist"):
+	case demuxerLine.MatchString(stderr):
 		return fmt.Errorf("%w: the container is damaged or truncated: %w", ErrMalformed, err)
+	case !probeRefused(err):
+		return err
 	}
 	return fmt.Errorf("%w: not a file of a container the probe may read", ErrUnsupportedType)
 }

@@ -121,11 +121,13 @@ type MetadataOptions struct {
 	// also skips MakerNotes. At most 2.
 	Fast int
 	// Exclude names the tag groups left out of the result, as exiftool names
-	// them in its family 0 ("System", "File", "ExifTool", "EXIF"), compared
-	// without regard to case. Each is passed to exiftool as --Group:all, in the
-	// order given, except File and ExifTool: the library reads the type from
-	// the first and exiftool's error for a file from the second, so it never
-	// asks exiftool to leave them out and drops their tags itself. A name must
+	// them in its family 0 or 1 ("System", "File", "ExifTool", "EXIF"),
+	// compared without regard to case; "all" is refused. Each is passed to
+	// exiftool as --0Group:all --1Group:all, in the order given, so that it
+	// matches no other family's group of that name, except File and ExifTool:
+	// the library reads the type from the first and exiftool's error for a file
+	// from the second, so it never asks exiftool to leave them out and drops
+	// their tags itself. A name must
 	// be letters and digits. The File tags FileName and Directory are never
 	// returned, whatever Exclude says: they name the descriptor the file was
 	// read through, not the file.
@@ -150,8 +152,9 @@ type MetadataResult struct {
 	// MetadataOptions.Type, and empty for a file exiftool gives none.
 	MIMEType string
 	// Err is why the file has no tags: exiftool reported an error for it, with
-	// its message, wrapping ErrUnsupportedType for "Unknown file type" and
-	// "File is empty", which say exiftool cannot read the file's type, and
+	// its message, wrapping ErrUnsupportedType for the errors that say it found no
+	// type for the file ("Unknown file type", "File is empty", a file of one
+	// repeated byte), and
 	// ErrMalformed for any other; a run of it reached a
 	// limit (ErrTimeLimit, ErrTooLarge), the tool failed on it (a *ToolError),
 	// it changed during the call (ErrInputChanged), or it could not be opened
@@ -221,7 +224,7 @@ func metadataTool(opts MetadataOptions) (batchTool[MetadataResult], error) {
 	args = append(args, "-G0")
 	var dropFile, dropExifTool bool
 	for _, g := range opts.Exclude {
-		if !groupName.MatchString(g) {
+		if !groupName.MatchString(g) || strings.EqualFold(g, "all") {
 			return batchTool[MetadataResult]{}, invalid("Exclude: %q is not a group name", g)
 		}
 		switch {
@@ -230,7 +233,7 @@ func metadataTool(opts MetadataOptions) (batchTool[MetadataResult], error) {
 		case strings.EqualFold(g, "ExifTool"):
 			dropExifTool = true
 		default:
-			args = append(args, "--"+g+":all")
+			args = append(args, "--0"+g+":all", "--1"+g+":all")
 		}
 	}
 	args = append(args, "--")
@@ -303,7 +306,7 @@ func parseExiftool(stdout []byte, refs []string, wantType, dropFile bool) ([]*ba
 		}
 		if failure != "" {
 			kind := ErrMalformed
-			if f := strings.TrimSpace(failure); f == "Unknown file type" || f == "File is empty" {
+			if noType(failure) {
 				kind = ErrUnsupportedType
 			}
 			out[i] = &batchOutcome[MetadataResult]{err: fmt.Errorf("%w: exiftool: %s", kind, quoted(failure))}
@@ -325,4 +328,14 @@ func emptyOrBinary(v json.RawMessage) bool {
 	}
 	var s string
 	return json.Unmarshal(v, &s) == nil && binaryPlaceholder.MatchString(s)
+}
+
+// noType reports whether exiftool's error says it found no type for the file,
+// as against a file of a type that it could not read.
+func noType(msg string) bool {
+	msg = strings.TrimSpace(msg)
+	if msg == "Unknown file type" || msg == "File is empty" || strings.HasPrefix(msg, "File header is all ") || strings.HasPrefix(msg, "Entire file is ") {
+		return true
+	}
+	return strings.HasPrefix(msg, "First ") && strings.Contains(msg, " of file is ")
 }

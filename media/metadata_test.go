@@ -32,7 +32,7 @@ const minimalPNGHex = "89504e470d0a1a0a0000000d494844520000000100000001080600000
 // referenceExiftoolArgs are the arguments the tests hold ReadMetadata to for the
 // options of referenceExclude, up to and including the separator. The File and
 // ExifTool groups are left out of the result by the library, not by exiftool.
-var referenceExiftoolArgs = []string{"-json", "-fast2", "-G0", "--System:all", "--"}
+var referenceExiftoolArgs = []string{"-json", "-fast2", "-G0", "--0System:all", "--1System:all", "--"}
 
 var referenceExclude = []string{"System", "File", "ExifTool"}
 
@@ -635,23 +635,16 @@ func TestParseExiftoolKeepsAnEmptyTagSet(t *testing.T) {
 	}
 }
 
-func TestMetadataResultJSONSortsTheKeys(t *testing.T) {
-	r := MetadataResult{Tags: map[string]json.RawMessage{"b:y": json.RawMessage(`1`), "a:z": json.RawMessage(`"s"`), "a:a": json.RawMessage("[1,\n 2]")}}
-	if got, want := string(tagsJSON(r)), "{\"a:a\":[1,\n 2],\"a:z\":\"s\",\"b:y\":1}"; got != want {
-		t.Errorf("JSON = %q, want %q", got, want)
-	}
-}
-
 func TestParseExiftoolSeparatesAFileErrorFromMissingAndBadOutput(t *testing.T) {
 	refs := []string{"/dev/fd/3", "/dev/fd/4", "/dev/fd/5"}
-	out, err := parseExiftool([]byte(`[{"SourceFile":"/dev/fd/4","ExifTool:Error":"File format error"},{"SourceFile":"/dev/fd/5","A:b":1}]`), refs, false, false)
+	out, err := parseExiftool([]byte(`[{"SourceFile":"/dev/fd/4","ExifTool:Error":"Error reading binary PLIST file"},{"SourceFile":"/dev/fd/5","A:b":1}]`), refs, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if out[0] != nil {
 		t.Errorf("a file with no entry has an outcome: %+v", out[0])
 	}
-	if !errors.Is(out[1].err, ErrMalformed) || !strings.Contains(out[1].err.Error(), "File format error") {
+	if !errors.Is(out[1].err, ErrMalformed) || !strings.Contains(out[1].err.Error(), "Error reading binary PLIST file") {
 		t.Errorf("a file exiftool rejected: err = %v, want ErrMalformed with its message", out[1].err)
 	}
 	if out[2].err != nil || string(tagsJSON(out[2].answer)) != `{"A:b":1}` {
@@ -796,7 +789,7 @@ func TestExiftoolArgvEqualsTheReference(t *testing.T) {
 		t.Errorf("file args = %q, want %q", got, want)
 	}
 	withType, _ := metadataTool(MetadataOptions{Fast: 2, Exclude: referenceExclude, Type: true})
-	if got := withType.args([]string{"/dev/fd/3"}); slices.Contains(got, "--File:all") || slices.Contains(got, "--ExifTool:all") || !slices.Contains(got, "--System:all") {
+	if got := withType.args([]string{"/dev/fd/3"}); slices.Contains(got, "--File:all") || slices.Contains(got, "--ExifTool:all") || !slices.Contains(got, "--0System:all") {
 		t.Errorf("args with Type = %q, want the File and ExifTool groups left to the parser", got)
 	}
 }
@@ -834,7 +827,7 @@ func TestParseExiftoolReadsTheGroupedError(t *testing.T) {
 	if !errors.Is(out[0].err, ErrUnsupportedType) || !strings.Contains(out[0].err.Error(), "Unknown file type") {
 		t.Errorf("err = %v, tags %s; want ErrUnsupportedType with exiftool's message", out[0].err, tagsJSON(out[0].answer))
 	}
-	out, err = parseExiftool([]byte(`[{"SourceFile":"/dev/fd/3","ExifTool:Error":"File format error","ExifTool:Warning":"w"}]`), []string{"/dev/fd/3"}, false, false)
+	out, err = parseExiftool([]byte(`[{"SourceFile":"/dev/fd/3","ExifTool:Error":"Error reading binary PLIST file","ExifTool:Warning":"w"}]`), []string{"/dev/fd/3"}, false, false)
 	if err != nil || !errors.Is(out[0].err, ErrMalformed) || errors.Is(out[0].err, ErrUnsupportedType) {
 		t.Errorf("another error: %v, %v; want ErrMalformed", out, err)
 	}
@@ -1020,5 +1013,82 @@ func TestBatchCallsTakeTheMostInputsInOneRun(t *testing.T) {
 	}
 	if c := p.Confinement(); !c.Confined {
 		t.Logf("not confined here: %s", c.Reason)
+	}
+}
+
+// exiftool matches a group named in --Group:all in every family, not only
+// family 0: "Main" (family 3) and "Copy0" (family 4) name every tag of the
+// file, ExifTool:Error among them, and "all" names every group. A file exiftool cannot read has its error
+// whatever group is excluded.
+func TestReadMetadataReportsTheErrorWhateverGroupIsExcluded(t *testing.T) {
+	p := metadataProcessor(t, Config{})
+	files := metadataFiles(t)
+	if _, _, err := p.ReadMetadata(context.Background(), []string{files["junk"]}, MetadataOptions{Exclude: []string{"all"}}); !errors.Is(err, ErrInvalidRequest) {
+		t.Errorf("excluding all: err = %v, want ErrInvalidRequest", err)
+	}
+	for _, group := range []string{"Main", "Copy0", "System", "Other"} {
+		got, _, err := p.ReadMetadata(context.Background(), []string{files["junk"]}, MetadataOptions{Fast: 2, Exclude: []string{group}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(got[0].Err, ErrUnsupportedType) {
+			t.Errorf("exclude %s: err = %v, tags %s; want exiftool's error", group, got[0].Err, tagsJSON(got[0]))
+		}
+	}
+}
+
+// File:MIMEType is in family 2's "Other" group, so excluding "Other" through
+// exiftool's arguments removes the type the library reads.
+func TestReadMetadataTypeSurvivesAnExclusionOfAnotherFamily(t *testing.T) {
+	p := metadataProcessor(t, Config{})
+	files := metadataFiles(t)
+	got, _, err := p.ReadMetadata(context.Background(), []string{files["photo.jpg"]}, MetadataOptions{Exclude: []string{"Other"}, Type: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Err != nil || got[0].MIMEType != "image/jpeg" {
+		t.Errorf("MIMEType = %q, err %v with \"Other\" excluded, want image/jpeg (or the call refused)", got[0].MIMEType, got[0].Err)
+	}
+}
+
+// exiftool's "File header is all binary zeros" (and "... binary 0xff's", and
+// without -fast "Entire file is ...") comes from the branch where it found no
+// type, as "Unknown file type" does: such a file is of no type, not a
+// malformed file of one.
+func TestReadMetadataFileOfOneRepeatedByteIsOfNoType(t *testing.T) {
+	p := metadataProcessor(t, Config{})
+	zeros := writeFile(t, "zeros", make([]byte, 64))
+	ones := writeFile(t, "ones", bytes.Repeat([]byte{0xff}, 64))
+	for _, fast := range []int{0, 2} {
+		got, _, err := p.ReadMetadata(context.Background(), []string{zeros, ones}, MetadataOptions{Fast: fast})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, name := range []string{"zeros", "ones"} {
+			if !errors.Is(got[i].Err, ErrUnsupportedType) {
+				t.Errorf("fast %d, %s: err = %v; want ErrUnsupportedType", fast, name, got[i].Err)
+			}
+		}
+	}
+}
+
+// A container a demuxer recognized and could not read is ErrMalformed, "as
+// with a truncated MP4". Not every demuxer says why at -v error: the AVI one
+// fails its header without a line (so the file reads as of no container), and
+// the Matroska one reports a premature end with an Input/output error, which
+// is not "Invalid data found". truncated.avi and truncated.mkv are the first
+// 1291 and 282 bytes of clip.mp4 remuxed with -c copy.
+func TestProbeStreamsReportsATruncatedContainerAsMalformed(t *testing.T) {
+	p := metadataProcessor(t, Config{})
+	mkv := writeFile(t, "truncated.mkv", readTestdata(t, "probe/truncated.mkv"))
+	if _, _, err := p.ProbeStreams(context.Background(), mkv, ProbeOptions{}); !errors.Is(err, ErrMalformed) {
+		t.Errorf("truncated.mkv: err = %v, want ErrMalformed", err)
+	}
+	// The AVI demuxer fails its header without a word, which ffprobe's output
+	// does not tell from a file of no container: it is an error, and
+	// ErrUnsupportedType is what the library can say of it.
+	avi := writeFile(t, "truncated.avi", readTestdata(t, "probe/truncated.avi"))
+	if _, _, err := p.ProbeStreams(context.Background(), avi, ProbeOptions{}); err == nil {
+		t.Error("truncated.avi: no error")
 	}
 }

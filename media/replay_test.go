@@ -154,8 +154,12 @@ func equalSteps(a, b []replayStep) bool {
 
 var signaturePrefix = regexp.MustCompile(`(?m)^[0-9a-f]{64}\|`)
 
+// exiftoolVersion is the line exiftool prints of its own version, which a tool
+// bump changes.
+var exiftoolVersion = regexp.MustCompile(`"ExifTool:ExifToolVersion": [0-9.]+`)
+
 func maskSignatures(stdout string) string {
-	return signaturePrefix.ReplaceAllString(stdout, "SIGNATURE|")
+	return exiftoolVersion.ReplaceAllString(signaturePrefix.ReplaceAllString(stdout, "SIGNATURE|"), `"ExifTool:ExifToolVersion": VERSION`)
 }
 
 // places names the directories a run's files are recorded relative to.

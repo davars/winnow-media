@@ -5,7 +5,8 @@
 			"-json",
 			"-fast2",
 			"-G0",
-			"--System:all",
+			"--0System:all",
+			"--1System:all",
 			"--",
 			"/dev/fd/3"
 		],

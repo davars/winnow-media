@@ -51,7 +51,8 @@ type BatchLimits struct {
 	// CPUTime is the CPU time one tool run may use, summed over its threads, as
 	// a whole number of seconds. Zero means Resources.CPUTime for the first
 	// file and a second for each further one. A run over it is killed and
-	// handled as one over WallTime.
+	// handled as one over WallTime. The sandbox enforces it, so it has no effect
+	// with Config.Unsandboxed.
 	CPUTime time.Duration
 }
 
@@ -71,7 +72,9 @@ func (l BatchLimits) resolve() (batchLimits, error) {
 		return batchLimits{}, invalid("Limits.MaxBytes %d is not in 0 to %d", l.MaxBytes, int64(maxBatchBytes))
 	case l.WallTime < 0:
 		return batchLimits{}, invalid("Limits.WallTime is negative: %v", l.WallTime)
-	case l.CPUTime < 0 || l.CPUTime%time.Second != 0:
+	case l.CPUTime < 0:
+		return batchLimits{}, invalid("Limits.CPUTime is negative: %v", l.CPUTime)
+	case l.CPUTime%time.Second != 0:
 		return batchLimits{}, invalid("Limits.CPUTime %v is not a whole number of seconds", l.CPUTime)
 	}
 	out := batchLimits{inputs: l.MaxInputs, bytes: l.MaxBytes, wall: l.WallTime, cpu: uint64(l.CPUTime / time.Second)}
