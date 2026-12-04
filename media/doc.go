@@ -175,6 +175,40 @@
 // its type, such as ill-formed XML, is [ErrMalformed].
 // Each call carries its own [TextLimits].
 //
+// # Types, metadata and streams
+//
+// Three calls describe a file without decoding it, each with one program run
+// in the sandbox and confined as render runs are (see Hostile input), and each
+// reading the file where it is, through a descriptor the call opened, with no
+// size limit but the call's own: [Config.Caps] does not apply.
+// [Processor.DetectType], with [Config.TypeDetection], reports libmagic's media
+// type for each of several files, which is libmagic's label and not a type of
+// [Types]. [Processor.ReadMetadata], with [Config.Metadata], reads each file's
+// tags with exiftool, and can also report exiftool's own opinion of the file's
+// type, which names a camera raw file that libmagic calls a TIFF.
+// [Processor.ProbeStreams] describes one file's container and streams with
+// ffprobe, which a Processor always has.
+//
+// DetectType and ReadMetadata take a list of files, and a list of one is an
+// ordinary call. They give each file its own result and error, in order, so
+// that one unreadable file does not fail the others, and the files go to a
+// single tool run, which costs a fraction of a run for each file
+// (docs/measurements.md#batched-types-and-metadata). The caller chooses how
+// many files to give a call: [BatchLimits] caps their number, their sizes
+// together and the wall time of a run, which grows with the number of files
+// unless the caller sets it. If a run fails or leaves a file unanswered, each
+// of those files is run again alone, so a file that crashes or stalls a tool
+// costs only its own answer, and an answer does not depend on which other
+// files shared its call. A file with an answer is never run again. The Usage of
+// a call covers every run it made.
+//
+// The tools are given a descriptor of each file, never its name, so nothing a
+// file says about itself reaches an argument, and a file replaced while a call
+// runs is either the one read or reported with [ErrInputChanged]. ProbeStreams
+// opens no protocol but the file protocol and uses only the demuxers of
+// [ProbeOptions.Formats], by default those of the video types of [Types], so
+// a file that names other inputs, or is of another container, is not followed.
+//
 // # Lifecycle and concurrency
 //
 // A Processor and its Sources are safe for concurrent use. Calls on one
@@ -190,8 +224,9 @@
 //
 // Close waits for running calls and does not interrupt them: to stop sooner,
 // cancel their contexts first. [Processor.Close] closes every Source and
-// [Document] still open. Open, Encode, Transcode, OpenDocument, Render and
-// ExtractText after Close return [ErrClosed].
+// [Document] still open. Open, Encode, Transcode, OpenDocument, Render,
+// ExtractText, DetectType, ReadMetadata and ProbeStreams after Close return
+// [ErrClosed].
 //
 // # Errors
 //

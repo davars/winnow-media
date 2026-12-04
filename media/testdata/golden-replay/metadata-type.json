@@ -1,0 +1,14 @@
+[
+	{
+		"tool": "file",
+		"argv": [
+			"--mime-type",
+			"--brief",
+			"-L",
+			"--",
+			"/dev/fd/3",
+			"/dev/fd/4"
+		],
+		"stdout": "image/jpeg\napplication/pdf\n"
+	}
+]

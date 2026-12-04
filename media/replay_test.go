@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -178,6 +179,10 @@ func (g *replayed) argv(spec runSpec) []string {
 	for i, arg := range spec.Args {
 		arg = neutralLinkDir.ReplaceAllLiteralString(arg, "$IN")
 		arg = strings.ReplaceAll(arg, "$IN/input", inputFDPath)
+		arg = inputLinkAt.ReplaceAllStringFunc(arg, func(link string) string {
+			n, _ := strconv.Atoi(strings.TrimPrefix(link, "$IN/input-"))
+			return inputFDPathAt(n)
+		})
 		if spec.Dir != g.p.dir && spec.Dir != g.out {
 			arg = strings.ReplaceAll(arg, spec.Dir, "$RUN")
 		}

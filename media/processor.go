@@ -37,6 +37,8 @@ type Processor struct {
 	renders map[string]bool
 	// texts is the resolved Config.TextTypes as a set.
 	texts map[string]bool
+	// typing and metadata are Config.TypeDetection and Config.Metadata.
+	typing, metadata bool
 	// confinement is how render runs are confined, as probed at start.
 	confinement Confinement
 	// detect is the -format_whitelist of the probe that names a video the
@@ -112,6 +114,8 @@ type derivedProcessor struct {
 	// texts is the resolved TextTypes as a set.
 	texts  map[string]bool
 	detect string
+	// typing and metadata are Config.TypeDetection and Config.Metadata.
+	typing, metadata bool
 	// toolNames are the programs the Processor resolves.
 	toolNames []string
 	// confines is whether the Processor has runs to confine to their files:
@@ -157,7 +161,13 @@ func deriveProcessor(cfg Config) (derivedProcessor, error) {
 	if renders[typePDF] {
 		names = append(names, "pdfinfo", "pdftoppm")
 	}
-	confines := len(renders) > 0
+	if cfg.TypeDetection {
+		names = append(names, "file")
+	}
+	if cfg.Metadata {
+		names = append(names, "exiftool")
+	}
+	confines := len(renders) > 0 || cfg.TypeDetection || cfg.Metadata
 	for _, typ := range textTypes {
 		if tool := textReaders[typ].tool; tool != "" {
 			confines = true
@@ -166,7 +176,7 @@ func deriveProcessor(cfg Config) (derivedProcessor, error) {
 			}
 		}
 	}
-	return derivedProcessor{res, limits, types, accepts, renders, texts, detectedDemuxers(types), names, confines}, nil
+	return derivedProcessor{res, limits, types, accepts, renders, texts, detectedDemuxers(types), cfg.TypeDetection, cfg.Metadata, names, confines}, nil
 }
 
 // newProcessor is NewProcessor with wrap, when not nil, applied to the runner
@@ -217,7 +227,7 @@ func newProcessor(ctx context.Context, cfg Config, wrap func(runner) runner) (*P
 	if err != nil {
 		return nil, fmt.Errorf("processor: %w", err)
 	}
-	p := &Processor{openInput: openInputFile, dir: dir, res: res, caps: d.caps, types: d.types, accepts: d.accepts, renders: d.renders, texts: d.texts, detect: d.detect, tools: tools, start: start, unsandboxed: cfg.Unsandboxed}
+	p := &Processor{openInput: openInputFile, dir: dir, res: res, caps: d.caps, types: d.types, accepts: d.accepts, renders: d.renders, texts: d.texts, detect: d.detect, typing: d.typing, metadata: d.metadata, tools: tools, start: start, unsandboxed: cfg.Unsandboxed}
 	p.run = p.runTool
 	p.compose = p.composeFrames
 	rules := processorPolicy(res, d.types)
@@ -591,6 +601,12 @@ func (p *Processor) admitInput(ctx context.Context, m *meter, named, path string
 // judged before the open, which can have effects on a device; the descriptor
 // must then be the file that was judged.
 func (p *Processor) openRegular(path string) (f *os.File, abs string, info os.FileInfo, err error) {
+	return p.openRegularWithin(path, p.caps.inputBytes)
+}
+
+// openRegularWithin is openRegular with a limit of max bytes in place of
+// Config.Caps.MaxInputBytes.
+func (p *Processor) openRegularWithin(path string, max int64) (f *os.File, abs string, info os.FileInfo, err error) {
 	abs, err = filepath.Abs(path)
 	if err != nil {
 		return nil, "", nil, err
@@ -618,8 +634,8 @@ func (p *Processor) openRegular(path string) (f *os.File, abs string, info os.Fi
 	if a, b := idOf(pre), idOf(info); a.dev != b.dev || a.ino != b.ino || !info.Mode().IsRegular() || unlinked(info) {
 		return nil, "", nil, fmt.Errorf("source: %w while it was opened", ErrInputChanged)
 	}
-	if info.Size() > p.caps.inputBytes {
-		return nil, "", nil, tooLarge("file is %d bytes, the limit is %d", info.Size(), p.caps.inputBytes)
+	if info.Size() > max {
+		return nil, "", nil, tooLarge("file is %d bytes, the limit is %d", info.Size(), max)
 	}
 	return f, abs, info, nil
 }

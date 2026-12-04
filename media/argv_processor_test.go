@@ -36,7 +36,7 @@ func argvProcessor(t testing.TB, cfg Config, start runner) *Processor {
 	if err := os.Mkdir(filepath.Join(dir, "tmp"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	p := &Processor{openInput: openInputFile, dir: dir, res: d.res, caps: d.caps, types: d.types, accepts: d.accepts, renders: d.renders, texts: d.texts, detect: d.detect, tools: tools, start: start, unsandboxed: cfg.Unsandboxed}
+	p := &Processor{openInput: openInputFile, dir: dir, res: d.res, caps: d.caps, types: d.types, accepts: d.accepts, renders: d.renders, texts: d.texts, detect: d.detect, typing: d.typing, metadata: d.metadata, tools: tools, start: start, unsandboxed: cfg.Unsandboxed}
 	p.run = p.runTool
 	p.compose = p.composeFrames
 	switch {
@@ -56,7 +56,7 @@ func argvProcessor(t testing.TB, cfg Config, start runner) *Processor {
 // whether argvProcessor has to set it.
 var argvFields = map[string]string{
 	"res": "deriveProcessor", "caps": "deriveProcessor", "types": "deriveProcessor",
-	"accepts": "deriveProcessor", "renders": "deriveProcessor", "texts": "deriveProcessor", "detect": "deriveProcessor",
+	"accepts": "deriveProcessor", "renders": "deriveProcessor", "texts": "deriveProcessor", "detect": "deriveProcessor", "typing": "deriveProcessor", "metadata": "deriveProcessor",
 	"tools": "deriveProcessor's names, with paths that do not exist", "unsandboxed": "Config",
 	"confinement": "Config; a run's confinement is a fact of the host", "dir": "a scratch directory",
 	"start": "the runner the test chooses", "run": "runTool, as in NewProcessor", "openInput": "as in NewProcessor",

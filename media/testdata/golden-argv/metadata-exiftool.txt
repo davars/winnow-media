@@ -1,0 +1,11 @@
+"exiftool"
+"-json"
+"-fast2"
+"-G0"
+"--System:all"
+"--File:all"
+"--ExifTool:all"
+"--"
+"/dev/fd/3"
+"/dev/fd/4"
+

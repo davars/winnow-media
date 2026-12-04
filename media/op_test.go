@@ -924,6 +924,10 @@ var neutralLinkDir = regexp.MustCompile(`/[^\s:]*/tmp/in-[A-Za-z0-9]+`)
 
 // goldenArgv renders the recorded invocations with the input and output
 // directories replaced by placeholders.
+// inputLinkAt matches the link a tool is given off Linux for the input of a run
+// that has several.
+var inputLinkAt = regexp.MustCompile(`\$IN/input-\d+`)
+
 func goldenArgv(calls [][]string, out string) string {
 	var b strings.Builder
 	for _, call := range calls {
@@ -932,6 +936,10 @@ func goldenArgv(calls [][]string, out string) string {
 			// Off Linux a tool reads the input through a link, which the
 			// golden files name as on Linux.
 			arg = strings.ReplaceAll(arg, "$IN/input", inputFDPath)
+			arg = inputLinkAt.ReplaceAllStringFunc(arg, func(link string) string {
+				n, _ := strconv.Atoi(strings.TrimPrefix(link, "$IN/input-"))
+				return inputFDPathAt(n)
+			})
 			arg = strings.ReplaceAll(arg, out, "$OUT")
 			b.WriteString(strconv.Quote(arg))
 			b.WriteByte('\n')

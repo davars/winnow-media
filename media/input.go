@@ -57,7 +57,10 @@ func requireInput(inputs []*os.File, args []string) error {
 	for _, a := range args {
 		for _, m := range inputFDArg.FindAllStringSubmatch(a, -1) {
 			if n, err := strconv.Atoi(m[1]); err != nil || (n >= firstInputFD && n-firstInputFD >= len(inputs)) {
-				return fmt.Errorf("argument %q names an input descriptor but the run has %d inputs", a, len(inputs))
+				if len(inputs) == 0 {
+					return fmt.Errorf("argument %q names an input descriptor but the run has no input", a)
+				}
+				return fmt.Errorf("argument %q names an input descriptor beyond the run's %d inputs", a, len(inputs))
 			}
 		}
 	}

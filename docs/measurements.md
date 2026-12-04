@@ -281,6 +281,47 @@ With the ceiling the same run ends at once with exit status 251 and
 2 GiB left, it ends in about six seconds with "out of memory"
 (`TestPandocHeapCeilingStopsARunaway`).
 
+## Batched types and metadata
+
+What `DetectType` and `ReadMetadata` gain from taking several files in one
+tool run, measured through the Processor's runner, in the sandbox and confined
+as render runs are (Landlock ABI 4), before and after the calls existed: first
+through the runner with a scratch harness, then through the finished calls.
+Wall time per file, mean of three passes over the same files, after a warm-up
+call. Single is one call of one file, batch one call of N files.
+Host: oxygen, a 12-CPU x86_64 machine with other work running, so the figures
+carry a spread of about 20%. Tools: file 5.47, exiftool 13.59 and ffprobe of
+ffmpeg-headless 8.1.3, from the devShell. The files were a 528 kB JPEG with
+EXIF, 9 kB MP4s, 1 kB PDFs and 5.5 MB Nikon NEFs, in copies.
+
+| Call, type | N | Single ms/file | Batch ms/file | Gain |
+|---|---|---|---|---|
+| `ReadMetadata`, JPEG | 8 | 136 | 29 | 4.7x |
+| `ReadMetadata`, JPEG | 32 | 184 | 17 | 10.8x |
+| `ReadMetadata`, MP4 | 8 | 166 | 30 | 5.6x |
+| `ReadMetadata`, MP4 | 32 | 151 | 13 | 11.9x |
+| `ReadMetadata`, PDF | 8 | 132 | 20 | 6.5x |
+| `ReadMetadata`, PDF | 32 | 127 | 6.2 | 20.7x |
+| `ReadMetadata`, NEF | 8 | 184 | 31 | 5.9x |
+| `DetectType`, JPEG | 8 | 33 | 3.7 | 9.0x |
+| `DetectType`, JPEG | 32 | 26 | 0.9 | 29x |
+| `DetectType`, MP4 | 32 | 18 | 0.7 | 24x |
+| `DetectType`, PDF | 32 | 15 | 0.5 | 28x |
+| `DetectType`, NEF | 8 | 25 | 5.0 | 4.9x |
+
+The same runs without the sandbox (`Config.Unsandboxed`) gain 4.9 to 5.8x for
+exiftool and 3.0 to 6.5x for file at N=8, and 9 to 17x and 7 to 9x at N=32, so
+the sandbox's launch cost (a single `file` run takes 15 to 33 ms sandboxed and
+1.5 to 5 ms without) is part of what batching removes, not a loss of it.
+`ProbeStreams`, one file per call, costs 39 ms sandboxed and 21 ms not.
+
+A file's cost in a batch is its own tool work, which is why the NEFs, whose
+exiftool run reads a 5.5 MB file, gain least. The gain flattens by about 32
+files; `BatchLimits.MaxInputs` is a ceiling (256, each file a descriptor the
+tool holds), not a recommendation. The wall limit of a run grows by a tenth of
+`Resources.TimeLimit` for each file past the first: far above these costs,
+and a bound for a run that has stalled, which is then run again file by file.
+
 ## Rendering
 
 Measured with `internal/cmd/measure` on the reference host (12-CPU x86_64,

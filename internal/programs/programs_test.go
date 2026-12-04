@@ -4,8 +4,8 @@ import "testing"
 
 func TestNamesReturnsACopy(t *testing.T) {
 	got := Names()
-	if len(got) != 12 {
-		t.Fatalf("Names() = %v, want the twelve programs the library runs", got)
+	if len(got) != 14 {
+		t.Fatalf("Names() = %v, want the fourteen programs the library runs", got)
 	}
 	got[0] = "changed"
 	if Names()[0] == "changed" {

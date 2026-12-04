@@ -20,6 +20,8 @@
         poppler = { package = pkgs: pkgs.poppler-utils; programs = [ "pdfinfo" "pdftoppm" "pdftotext" ]; };
         pandoc = { package = pkgs: pkgs.pandoc; programs = [ "pandoc" ]; };
         lynx = { package = pkgs: pkgs.lynx; programs = [ "lynx" ]; };
+        file = { package = pkgs: pkgs.file; programs = [ "file" ]; };
+        exiftool = { package = pkgs: pkgs.exiftool; programs = [ "exiftool" ]; };
         # catdoc 0.95 stops reading an OLE directory at the first entry name
         # longer than 32 bytes (e.g. \005SummaryInformation, PowerPoint
         # Document), which empties .ppt text and makes catdoc reject
@@ -242,6 +244,8 @@
             pdftotext = "-v";
             pandoc = "--version";
             lynx = "-version";
+            file = "--version";
+            exiftool = "-ver";
             catdoc = "-V";
             catppt = "-V";
             xls2csv = "-V";
@@ -292,10 +296,17 @@
           textProbe = probeWith (ldflags { inherit system; tools = textListed; });
           textClosure = pkgs.closureInfo { rootPaths = [ textProbe ]; };
 
+          # The same, built as a consumer that types and reads metadata builds it.
+          metadataListed = [ "imagemagick" "ffmpeg" "webp-frames" "file" "exiftool" ];
+          metadataDir = toolDir { inherit system; tools = metadataListed; };
+          metadataProbe = probeWith (ldflags { inherit system; tools = metadataListed; });
+          metadataClosure = pkgs.closureInfo { rootPaths = [ metadataProbe ]; };
+
           closureCheck = pkgs.runCommand "winnow-media-closure-check" { } ''
             ${probeCheck { name = "without poppler"; inherit probe closure; dir = probeDir; listed = probeTools; }}
             ${probeCheck { name = "with poppler"; probe = renderProbe; closure = renderClosure; dir = renderDir; listed = renderTools; }}
             ${probeCheck { name = "with the text tools"; probe = textProbe; closure = textClosure; dir = textDir; listed = textListed; }}
+            ${probeCheck { name = "with the metadata tools"; probe = metadataProbe; closure = metadataClosure; dir = metadataDir; listed = metadataListed; }}
             touch $out
           '';
         in

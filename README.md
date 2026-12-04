@@ -78,6 +78,9 @@ text.
 | `Processor.RenderSVG` | Draws an SVG (with `Config.RenderTypes`) as one PNG, opaque on white, reading nothing outside the file, for `Open` to read. |
 | `Processor.ExtractPreview` | Chooses the largest embedded JPEG among byte ranges the caller reports for a file, and copies it into an empty directory to be opened. |
 | `Processor.ExtractText` | Reads a document as plain text (with `Config.TextTypes`): checks its bytes against the type the caller names, and writes the UTF-8 text, capped, into an empty directory. |
+| `Processor.DetectType` | Reports libmagic's media type for each of several files (with `Config.TypeDetection`), in one `file` run, with an answer or an error for each; a file the run could not answer is run again alone. |
+| `Processor.ReadMetadata` | Reads each of several files' tags with exiftool (with `Config.Metadata`) under the `MetadataOptions`' speed and excluded groups, in one run, as JSON values by `Group:Name`, and reports exiftool's own type for the file when asked. |
+| `Processor.ProbeStreams` | Describes one file's container and streams with ffprobe, typed, using only the file protocol and the demuxers of `ProbeOptions.Formats`. |
 | `Source.KeptBytes` | Reports the disk a Source holds for `OpenOptions.KeepDecode`. |
 | `Source.Close`, `Processor.Close` | Release a Source's file and scratch; closing the Processor closes its Sources. |
 
@@ -124,7 +127,8 @@ whatever types are configured: `magick` (ImageMagick 7), `ffmpeg`, `ffprobe`
 and `webp-frames`. It needs `pdfinfo` and `pdftoppm` (poppler) only when
 `Config.RenderTypes` names `application/pdf`, and `pdftotext`, `pandoc`,
 `lynx`, `catdoc`, `catppt` and `xls2csv` only for the types of
-`Config.TextTypes` that they read.
+`Config.TextTypes` that they read. `file` is needed only with
+`Config.TypeDetection` and `exiftool` only with `Config.Metadata`.
 
 ### With Nix
 
@@ -233,14 +237,14 @@ section says how to structure the tests.
 and `aarch64-darwin`; `checks`, `apps` and `devShells` are Linux only.
 
 - `packages.<system>.<tool>` for `ffmpeg`, `imagemagick`, `poppler`,
-  `pandoc`, `lynx`, `catdoc` (patched for OLE name length) and `webp-frames`. `ffmpeg` is nixpkgs' `ffmpeg-headless` (`ffmpeg` and
+  `pandoc`, `lynx`, `catdoc` (patched for OLE name length), `file`, `exiftool` and `webp-frames`. `ffmpeg` is nixpkgs' `ffmpeg-headless` (`ffmpeg` and
   `ffprobe`), `imagemagick` is nixpkgs' build, `poppler` is nixpkgs'
   `poppler-utils`, and `webp-frames` is built here against the libwebp that
   ImageMagick links.
 - `packages.<system>.default`: a directory holding exactly the programs the
   library runs: `magick`, `ffmpeg`, `ffprobe`, `webp-frames`, `pdfinfo`,
-  `pdftoppm`, `pdftotext`, `pandoc`, `lynx`, `catdoc`, `catppt` and `xls2csv`,
-  flat (`<dir>/magick`, not `<dir>/bin/magick`). The other
+  `pdftoppm`, `pdftotext`, `pandoc`, `lynx`, `catdoc`, `catppt`, `xls2csv`,
+  `file` and `exiftool`, flat (`<dir>/magick`, not `<dir>/bin/magick`). The other
   programs of those packages, such as ImageMagick's `convert`, are not linked.
 - `lib.toolDir { system, tools }`: the same kind of directory for the named
   tools. An unknown name fails evaluation.
@@ -249,7 +253,8 @@ and `aarch64-darwin`; `checks`, `apps` and `devShells` are Linux only.
   flake revision. `media` needs `imagemagick`, `ffmpeg` and `webp-frames`;
   `poppler` adds `pdfinfo`, `pdftoppm` and `pdftotext`; `pandoc`, `lynx` and
   `catdoc` (`catdoc`, `catppt`, `xls2csv`) each add the programs that read the
-  text types they serve. A binary links only the tools it names.
+  text types they serve; `file` and `exiftool` serve `DetectType` and
+  `ReadMetadata`. A binary links only the tools it names.
 - `lib.version`: the release version, without the `v`.
 - `lib.assertGoModPin goModPath` and `lib.checkGoModPin { goModText, rev }`:
   see [the pin check](#the-pin-check).

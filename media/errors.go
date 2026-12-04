@@ -17,8 +17,9 @@ var (
 	// bytes or OpenOptions.Type name it, is not in Config.Types, or when its
 	// bytes are of no type the package recognizes; and by OpenDocument and
 	// RenderSVG for a file that is not of a type Config.RenderTypes lists and
-	// names, and by ExtractText for a type not in Config.TextTypes or a file
-	// whose bytes are not of the type named. Retrying the same call cannot succeed; for a type its bytes do not
+	// names, by ExtractText for a type not in Config.TextTypes or a file
+	// whose bytes are not of the type named, and by ProbeStreams for a file
+	// of no container among the demuxers it may use. Retrying the same call cannot succeed; for a type its bytes do not
 	// identify (see Types), naming it in OpenOptions.Type can.
 	ErrUnsupportedType = errors.New("unsupported media type")
 
@@ -26,8 +27,11 @@ var (
 	// is over a limit: one of Config.Caps, a fixed limit listed at Caps,
 	// Resources.Disk, for the sampled frames of a video call and for an
 	// animation too large to write as one file, a transcode's
-	// TranscodeLimits.OutputBytes, or a file ExtractText reads that is over
-	// 256 MiB or a zip package over its entry or decompressed-size limit.
+	// TranscodeLimits.OutputBytes, a file ExtractText reads that is over
+	// 256 MiB or a zip package over its entry or decompressed-size limit, the
+	// files of a DetectType or ReadMetadata call that total more than
+	// BatchLimits.MaxBytes, or output of a tool of those calls and
+	// ProbeStreams over the cap on what it may print.
 	// Retrying the same call on the same
 	// Processor cannot succeed; a smaller selection or Encoding, or higher
 	// limits, may.
@@ -38,13 +42,15 @@ var (
 	// CPU-time limit (Resources.CPUTime, or a transcode's
 	// TranscodeLimits.CPUTime or a text extraction's TextLimits.CPUTime), a
 	// transcode's TranscodeLimits.WallTime, a text extraction's
-	// TextLimits.WallTime, or a
+	// TextLimits.WallTime, a run of DetectType or ReadMetadata that passed
+	// BatchLimits.WallTime or its default, ProbeStreams' WallTime, or a
 	// frame compositor's wait of Resources.TimeLimit for a frame to be
 	// consumed. It wraps the run's *ToolError when the tool failed. A retry
 	// can succeed with larger limits or on a less loaded host.
 	ErrTimeLimit = errors.New("time limit exceeded")
 
-	// ErrClosed is returned by Open, OpenDocument, RenderSVG and ExtractText on
+	// ErrClosed is returned by Open, OpenDocument, RenderSVG, ExtractText,
+	// DetectType, ReadMetadata and ProbeStreams on
 	// a closed Processor, by Encode and Transcode on a closed Source and by Render on a
 	// closed Document. Retrying cannot succeed; open a new Source or create a new
 	// Processor.
@@ -59,7 +65,8 @@ var (
 	// cannot succeed; opening the file again can.
 	ErrInputChanged = errors.New("input changed")
 
-	// ErrMalformed is returned by ExtractText when the file is of the type
+	// ErrMalformed is returned by ExtractText, and as the error of one file of
+	// ReadMetadata when exiftool reports one for it, when the file is of the type
 	// it was read as, as far as its bytes say, but cannot be read as it:
 	// ill-formed XML, a package without a part its type requires, or a
 	// message with a malformed header or no multipart boundary. It is the
@@ -78,7 +85,9 @@ var (
 	// cannot hold the frames selected (more than one frame in a format other
 	// than WebP, or several images of a still), or a Transcode of a Source
 	// that is not a video, or one that is incomplete, out of range, names an
-	// encoder its container does not hold or a stream of the wrong kind.
+	// encoder its container does not hold or a stream of the wrong kind, a
+	// DetectType or ReadMetadata call of no file or of more than
+	// BatchLimits.MaxInputs, or one the Processor was not configured for.
 	// Retrying the same call cannot succeed.
 	ErrInvalidRequest = errors.New("invalid request")
 )

@@ -1,0 +1,19 @@
+[
+	{
+		"tool": "ffprobe",
+		"argv": [
+			"-v",
+			"error",
+			"-protocol_whitelist",
+			"file",
+			"-format_whitelist",
+			"asf,avi,flv,matroska,mov,mpeg,mpegts,mpegvideo",
+			"-print_format",
+			"json",
+			"-show_streams",
+			"-show_format",
+			"/dev/fd/3"
+		],
+		"stdout": "{\n    \"streams\": [\n        {\n            \"index\": 0,\n            \"codec_name\": \"h264\",\n            \"codec_long_name\": \"H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10\",\n            \"profile\": \"Constrained Baseline\",\n            \"codec_type\": \"video\",\n            \"codec_tag_string\": \"avc1\",\n            \"codec_tag\": \"0x31637661\",\n            \"mime_codec_string\": \"avc1.42c00a\",\n            \"width\": 64,\n            \"height\": 48,\n            \"coded_width\": 64,\n            \"coded_height\": 48,\n            \"has_b_frames\": 0,\n            \"sample_aspect_ratio\": \"1:1\",\n            \"display_aspect_ratio\": \"4:3\",\n            \"pix_fmt\": \"yuv420p\",\n            \"level\": 10,\n            \"chroma_location\": \"left\",\n            \"field_order\": \"progressive\",\n            \"is_avc\": \"true\",\n            \"nal_length_size\": \"4\",\n            \"id\": \"0x1\",\n            \"r_frame_rate\": \"5/1\",\n            \"avg_frame_rate\": \"5/1\",\n            \"time_base\": \"1/10240\",\n            \"start_pts\": 0,\n            \"start_time\": \"0.000000\",\n            \"duration_ts\": 10240,\n            \"duration\": \"1.000000\",\n            \"bit_rate\": \"37072\",\n            \"bits_per_raw_sample\": \"8\",\n            \"nb_frames\": \"5\",\n            \"extradata_size\": 37,\n            \"disposition\": {\n                \"default\": 1,\n                \"dub\": 0,\n                \"original\": 0,\n                \"comment\": 0,\n                \"lyrics\": 0,\n                \"karaoke\": 0,\n                \"forced\": 0,\n                \"hearing_impaired\": 0,\n                \"visual_impaired\": 0,\n                \"clean_effects\": 0,\n                \"attached_pic\": 0,\n                \"timed_thumbnails\": 0,\n                \"non_diegetic\": 0,\n                \"captions\": 0,\n                \"descriptions\": 0,\n                \"metadata\": 0,\n                \"dependent\": 0,\n                \"still_image\": 0,\n                \"multilayer\": 0\n            },\n            \"tags\": {\n                \"language\": \"und\",\n                \"handler_name\": \"VideoHandler\",\n                \"encoder\": \"Lavc62.28.103 libx264\"\n            }\n        }\n    ],\n    \"format\": {\n        \"filename\": \"/dev/fd/3\",\n        \"nb_streams\": 1,\n        \"nb_programs\": 0,\n        \"nb_stream_groups\": 0,\n        \"format_name\": \"mov,mp4,m4a,3gp,3g2,mj2\",\n        \"format_long_name\": \"QuickTime / MOV\",\n        \"start_time\": \"0.000000\",\n        \"duration\": \"1.000000\",\n        \"size\": \"5504\",\n        \"bit_rate\": \"44032\",\n        \"probe_score\": 100,\n        \"tags\": {\n            \"major_brand\": \"isom\",\n            \"minor_version\": \"512\",\n            \"compatible_brands\": \"isomiso2avc1mp41\",\n            \"encoder\": \"Lavf62.12.103\"\n        }\n    }\n}\n"
+	}
+]

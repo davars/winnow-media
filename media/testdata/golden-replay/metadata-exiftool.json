@@ -1,0 +1,17 @@
+[
+	{
+		"tool": "exiftool",
+		"argv": [
+			"-json",
+			"-fast2",
+			"-G0",
+			"--System:all",
+			"--File:all",
+			"--ExifTool:all",
+			"--",
+			"/dev/fd/3",
+			"/dev/fd/4"
+		],
+		"stdout": "[{\n  \"SourceFile\": \"/dev/fd/3\",\n  \"EXIF:Make\": \"TestMake\",\n  \"EXIF:Model\": \"TestModel\",\n  \"EXIF:YCbCrPositioning\": \"Centered\",\n  \"EXIF:ExifVersion\": \"0232\",\n  \"EXIF:CreateDate\": \"2024:01:15 12:30:45\",\n  \"EXIF:ComponentsConfiguration\": \"Y, Cb, Cr, -\",\n  \"EXIF:ColorSpace\": \"Uncalibrated\",\n  \"Composite:ImageSize\": \"1x1\",\n  \"Composite:Megapixels\": 0.000001\n},\n{\n  \"SourceFile\": \"/dev/fd/4\",\n  \"PDF:PDFVersion\": 1.4,\n  \"PDF:Linearized\": \"No\",\n  \"PDF:PageCount\": 2\n}]\n"
+	}
+]

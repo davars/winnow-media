@@ -1,0 +1,13 @@
+"ffprobe"
+"-v"
+"error"
+"-protocol_whitelist"
+"file"
+"-format_whitelist"
+"asf,avi,flv,matroska,mov,mpeg,mpegts,mpegvideo"
+"-print_format"
+"json"
+"-show_streams"
+"-show_format"
+"/dev/fd/3"
+

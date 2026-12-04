@@ -37,9 +37,18 @@ type Config struct {
 	// and catdoc, catppt and xls2csv (catdoc) for the 97 formats. Their runs
 	// are sandboxed, and confined as render runs are.
 	TextTypes []string
+	// TypeDetection lets DetectType run. It needs the file program, found as
+	// package tool finds the others. The default, false, leaves the Processor
+	// as v1.3 made it.
+	TypeDetection bool
+	// Metadata lets ReadMetadata run. It needs the exiftool program, found as
+	// package tool finds the others. The default, false, leaves the Processor
+	// as v1.3 made it.
+	Metadata bool
 	// RequireConfinement makes NewProcessor fail, when RenderTypes is not
-	// empty or TextTypes names a type that a program reads, unless render
-	// runs, and those programs' runs, are confined to their files: where the kernel
+	// empty, TextTypes names a type that a program reads, or TypeDetection or
+	// Metadata is set, unless render runs, and those programs' runs, are
+	// confined to their files: where the kernel
 	// has no usable Landlock, and with Unsandboxed. It has no effect without
 	// them. Whatever its value, NewProcessor also fails where the
 	// kernel reports Landlock but a probe finds the confinement not enforced.

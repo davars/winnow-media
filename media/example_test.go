@@ -115,6 +115,50 @@ func ExampleProcessor_ExtractText() {
 	fmt.Printf("%s: %d characters by %s, truncated: %v\n", filepath.Join(dir, text.Name), text.Chars, text.Reader, text.Truncated)
 }
 
+// Typing and describing files in batches: DetectType and ReadMetadata take
+// several files in one tool run and give each its own answer or error, and a
+// file exiftool types differently from libmagic is a camera raw file.
+// ProbeStreams describes one file's streams.
+func ExampleProcessor_ReadMetadata() {
+	ctx := context.Background()
+	p, err := media.NewProcessor(ctx, media.Config{TypeDetection: true, Metadata: true})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer p.Close()
+
+	paths := []string{"a.jpg", "b.nef", "c.mp4"}
+	types, _, err := p.DetectType(ctx, paths, media.TypeOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	meta, _, err := p.ReadMetadata(ctx, paths, media.MetadataOptions{
+		Fast: 2, Exclude: []string{"System", "File", "ExifTool"}, Type: true,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for i, path := range paths {
+		if types[i].Err != nil || meta[i].Err != nil {
+			fmt.Printf("%s: %v %v\n", path, types[i].Err, meta[i].Err)
+			continue
+		}
+		fmt.Printf("%s: libmagic %s, exiftool %s, %d tags\n", path, types[i].Type, meta[i].MIMEType, len(meta[i].Tags))
+	}
+
+	streams, _, err := p.ProbeStreams(ctx, "c.mp4", media.ProbeOptions{})
+	if errors.Is(err, media.ErrUnsupportedType) {
+		fmt.Println("not a container the probe reads")
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, s := range streams.Streams {
+		fmt.Println(s.Index, s.Kind, s.Codec, s.AvgFrameRate)
+	}
+}
+
 // Drawing a PDF's pages: the Processor is told to render PDFs, the document is
 // admitted and its pages described, and Render writes the pages it selects as
 // PNGs, which Open reads like any other file.
