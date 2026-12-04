@@ -3,7 +3,6 @@
 "-fast2"
 "-G0"
 "--System:all"
-"--ExifTool:all"
 "--"
 "/dev/fd/3"
 

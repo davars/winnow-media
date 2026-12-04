@@ -1,12 +1,14 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand"
 	"net"
 	"os"
@@ -28,8 +30,9 @@ const exifJPEGHex = "ffd8ffe100a44578696600004d4d002a000000080004010f00020000000
 const minimalPNGHex = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da6300010000000500010d0a2db40000000049454e44ae426082"
 
 // referenceExiftoolArgs are the arguments the tests hold ReadMetadata to for the
-// options of referenceExclude, up to and including the separator.
-var referenceExiftoolArgs = []string{"-json", "-fast2", "-G0", "--System:all", "--File:all", "--ExifTool:all", "--"}
+// options of referenceExclude, up to and including the separator. The File and
+// ExifTool groups are left out of the result by the library, not by exiftool.
+var referenceExiftoolArgs = []string{"-json", "-fast2", "-G0", "--System:all", "--"}
 
 var referenceExclude = []string{"System", "File", "ExifTool"}
 
@@ -91,6 +94,23 @@ func metadataProcessor(t *testing.T, cfg Config) *Processor {
 	requireTools(t, "file", "exiftool")
 	cfg.TypeDetection, cfg.Metadata = true, true
 	return requireProcessorWith(t, cfg)
+}
+
+// tagsJSON renders a result's tags as a JSON object with sorted keys.
+func tagsJSON(r MetadataResult) []byte {
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	for i, k := range slices.Sorted(maps.Keys(r.Tags)) {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		key, _ := json.Marshal(k)
+		buf.Write(key)
+		buf.WriteByte(':')
+		buf.Write(r.Tags[k])
+	}
+	buf.WriteByte('}')
+	return buf.Bytes()
 }
 
 func sortedPaths(files map[string]string) []string {
@@ -185,18 +205,18 @@ func TestReadMetadataReadsTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(got[0].Tags["EXIF:Make"]) != `"TestMake"` || string(got[0].Tags["EXIF:Model"]) != `"TestModel"` {
-		t.Errorf("tags of the photo = %s", got[0].JSON())
+		t.Errorf("tags of the photo = %s", tagsJSON(got[0]))
 	}
 	for k := range got[0].Tags {
 		if strings.HasPrefix(k, "File:") || strings.HasPrefix(k, "System:") || strings.HasPrefix(k, "ExifTool:") {
 			t.Errorf("tag %s is of an excluded group", k)
 		}
 	}
-	if got[2].Err != nil || len(got[2].Tags) != 0 || string(got[2].JSON()) != "{}" {
-		t.Errorf("junk: %+v, want an empty tag set and no error", got[2])
+	if !errors.Is(got[2].Err, ErrUnsupportedType) || len(got[2].Tags) != 0 {
+		t.Errorf("junk: %+v, want exiftool's error", got[2])
 	}
 	if _, ok := got[3].Tags["PDF:PDFVersion"]; !ok {
-		t.Errorf("tags of the PDF = %s", got[3].JSON())
+		t.Errorf("tags of the PDF = %s", tagsJSON(got[3]))
 	}
 }
 
@@ -217,7 +237,7 @@ func TestReadMetadataTypeLeavesTheTagsAsTheyWere(t *testing.T) {
 		}
 		for i := range paths {
 			if !reflect.DeepEqual(with[i].Tags, without[i].Tags) || errText(with[i].Err) != errText(without[i].Err) {
-				t.Errorf("exclude %v, %s: tags differ with Type:\n with    %s\n without %s", exclude, filepath.Base(paths[i]), with[i].JSON(), without[i].JSON())
+				t.Errorf("exclude %v, %s: tags differ with Type:\n with    %s\n without %s", exclude, filepath.Base(paths[i]), tagsJSON(with[i]), tagsJSON(without[i]))
 			}
 		}
 	}
@@ -297,6 +317,13 @@ func TestProbeStreamsReadsOnlyTheDemuxersItIsGiven(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrUnsupportedType", name, err)
 		}
 	}
+	if _, _, err := p.ProbeStreams(ctx, files["clip.mp4"], ProbeOptions{WallTime: -1}); !errors.Is(err, ErrInvalidRequest) || !strings.Contains(err.Error(), "WallTime") || strings.Contains(err.Error(), "Limits") {
+		t.Errorf("a negative WallTime: err = %v", err)
+	}
+	truncated := writeFile(t, "truncated.mp4", readTestdata(t, "probe/clip.mp4")[:3000])
+	if _, _, err := p.ProbeStreams(ctx, truncated, ProbeOptions{}); !errors.Is(err, ErrMalformed) || errors.Is(err, ErrUnsupportedType) {
+		t.Errorf("a truncated MP4: err = %v, want ErrMalformed", err)
+	}
 	for _, bad := range [][]string{{}, {"Mov"}, {"mov,asf"}, {"mov;x"}} {
 		if _, _, err := p.ProbeStreams(ctx, files["clip.mp4"], ProbeOptions{Formats: bad}); !errors.Is(err, ErrInvalidRequest) {
 			t.Errorf("Formats %q: err = %v, want ErrInvalidRequest", bad, err)
@@ -367,7 +394,7 @@ func TestReadMetadataDoesNotRunADjVuAnnotation(t *testing.T) {
 				t.Fatalf("%v, %+v", err, got)
 			}
 			if _, ok := got[0].Tags["DjVu:Copyright"]; !ok {
-				t.Errorf("tags = %s, want the annotation read as data", got[0].JSON())
+				t.Errorf("tags = %s, want the annotation read as data", tagsJSON(got[0]))
 			}
 			if _, err := os.Stat(marker); err == nil {
 				t.Fatal("exiftool ran the annotation")
@@ -578,7 +605,7 @@ func TestScaledSecondsGrowsWithTheInputs(t *testing.T) {
 		base uint64
 		n    int
 		want uint64
-	}{{300, 1, 300}, {300, 2, 330}, {300, 32, 1230}, {1, 11, 11}, {5, 3, 7}, {1 << 62, 256, uint64(1<<63-1) / 1e9}} {
+	}{{300, 1, 300}, {300, 2, 301}, {300, 32, 331}, {1, 11, 11}, {5, 3, 7}, {1 << 62, 256, uint64(1<<63-1) / 1e9}} {
 		if got := scaledSeconds(c.base, c.n); got != c.want {
 			t.Errorf("scaledSeconds(%d, %d) = %d, want %d", c.base, c.n, got, c.want)
 		}
@@ -593,8 +620,8 @@ func TestParseExiftoolDropsBinaryPlaceholdersAndNulls(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := out[0].answer
-	if string(got.JSON()) != `{"EXIF:Make":"ACME","EXIF:Num":3,"XMP:Text":"(Binary data is text)"}` {
-		t.Errorf("tags = %s", got.JSON())
+	if string(tagsJSON(got)) != `{"EXIF:Make":"ACME","EXIF:Num":3,"XMP:Text":"(Binary data is text)"}` {
+		t.Errorf("tags = %s", tagsJSON(got))
 	}
 }
 
@@ -603,21 +630,21 @@ func TestParseExiftoolKeepsAnEmptyTagSet(t *testing.T) {
 	if err != nil || out[0] == nil || out[0].err != nil {
 		t.Fatalf("%+v, %v", out, err)
 	}
-	if got := out[0].answer; got.Tags == nil || len(got.Tags) != 0 || string(got.JSON()) != "{}" {
-		t.Errorf("tags = %#v, JSON %s, want an empty set", got.Tags, got.JSON())
+	if got := out[0].answer; got.Tags == nil || len(got.Tags) != 0 || string(tagsJSON(got)) != "{}" {
+		t.Errorf("tags = %#v, JSON %s, want an empty set", got.Tags, tagsJSON(got))
 	}
 }
 
 func TestMetadataResultJSONSortsTheKeys(t *testing.T) {
 	r := MetadataResult{Tags: map[string]json.RawMessage{"b:y": json.RawMessage(`1`), "a:z": json.RawMessage(`"s"`), "a:a": json.RawMessage("[1,\n 2]")}}
-	if got, want := string(r.JSON()), "{\"a:a\":[1,\n 2],\"a:z\":\"s\",\"b:y\":1}"; got != want {
+	if got, want := string(tagsJSON(r)), "{\"a:a\":[1,\n 2],\"a:z\":\"s\",\"b:y\":1}"; got != want {
 		t.Errorf("JSON = %q, want %q", got, want)
 	}
 }
 
 func TestParseExiftoolSeparatesAFileErrorFromMissingAndBadOutput(t *testing.T) {
 	refs := []string{"/dev/fd/3", "/dev/fd/4", "/dev/fd/5"}
-	out, err := parseExiftool([]byte(`[{"SourceFile":"/dev/fd/4","Error":"File format error"},{"SourceFile":"/dev/fd/5","A:b":1}]`), refs, false, false)
+	out, err := parseExiftool([]byte(`[{"SourceFile":"/dev/fd/4","ExifTool:Error":"File format error"},{"SourceFile":"/dev/fd/5","A:b":1}]`), refs, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -627,7 +654,7 @@ func TestParseExiftoolSeparatesAFileErrorFromMissingAndBadOutput(t *testing.T) {
 	if !errors.Is(out[1].err, ErrMalformed) || !strings.Contains(out[1].err.Error(), "File format error") {
 		t.Errorf("a file exiftool rejected: err = %v, want ErrMalformed with its message", out[1].err)
 	}
-	if out[2].err != nil || string(out[2].answer.JSON()) != `{"A:b":1}` {
+	if out[2].err != nil || string(tagsJSON(out[2].answer)) != `{"A:b":1}` {
 		t.Errorf("an entry = %+v", out[2])
 	}
 	for _, bad := range []string{"not json", ``, `{"SourceFile":"x"}`, `[{"Make":"x"}]`} {
@@ -647,8 +674,8 @@ func TestParseExiftoolReadsTheTypeAndDropsTheFileGroup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := out[0].answer; got.MIMEType != "image/x-nikon-nef" || string(got.JSON()) != c.want {
-			t.Errorf("dropFile %v: %q, %s", c.dropFile, got.MIMEType, got.JSON())
+		if got := out[0].answer; got.MIMEType != "image/x-nikon-nef" || string(tagsJSON(got)) != c.want {
+			t.Errorf("dropFile %v: %q, %s", c.dropFile, got.MIMEType, tagsJSON(got))
 		}
 	}
 }
@@ -769,7 +796,229 @@ func TestExiftoolArgvEqualsTheReference(t *testing.T) {
 		t.Errorf("file args = %q, want %q", got, want)
 	}
 	withType, _ := metadataTool(MetadataOptions{Fast: 2, Exclude: referenceExclude, Type: true})
-	if got := withType.args([]string{"/dev/fd/3"}); slices.Contains(got, "--File:all") || !slices.Contains(got, "--System:all") {
-		t.Errorf("args with Type = %q, want the File group left to the parser", got)
+	if got := withType.args([]string{"/dev/fd/3"}); slices.Contains(got, "--File:all") || slices.Contains(got, "--ExifTool:all") || !slices.Contains(got, "--System:all") {
+		t.Errorf("args with Type = %q, want the File and ExifTool groups left to the parser", got)
+	}
+}
+
+// Review regression tests.
+
+// exiftool under -G0 names its per-file error "ExifTool:Error", and
+// --ExifTool:all removes it from the output. A file exiftool cannot read has
+// an error, whichever groups are excluded, and the error is never a tag.
+func TestReadMetadataReportsAFileExiftoolCannotRead(t *testing.T) {
+	p := metadataProcessor(t, Config{})
+	files := metadataFiles(t)
+	for _, exclude := range [][]string{referenceExclude, nil} {
+		got, _, err := p.ReadMetadata(context.Background(), []string{files["junk"], files["empty"]}, MetadataOptions{Fast: 2, Exclude: exclude})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, name := range []string{"junk", "empty"} {
+			if !errors.Is(got[i].Err, ErrUnsupportedType) {
+				t.Errorf("exclude %v, %s: err = %v, tags %s; want exiftool's error", exclude, name, got[i].Err, tagsJSON(got[i]))
+			}
+			if _, ok := got[i].Tags["ExifTool:Error"]; ok {
+				t.Errorf("exclude %v, %s: exiftool's error is a tag", exclude, name)
+			}
+		}
+	}
+}
+
+// The entry real exiftool prints for a file it rejects under -G0.
+func TestParseExiftoolReadsTheGroupedError(t *testing.T) {
+	out, err := parseExiftool([]byte(`[{"SourceFile":"/dev/fd/3","ExifTool:ExifToolVersion":13.59,"ExifTool:Error":"Unknown file type"}]`), []string{"/dev/fd/3"}, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(out[0].err, ErrUnsupportedType) || !strings.Contains(out[0].err.Error(), "Unknown file type") {
+		t.Errorf("err = %v, tags %s; want ErrUnsupportedType with exiftool's message", out[0].err, tagsJSON(out[0].answer))
+	}
+	out, err = parseExiftool([]byte(`[{"SourceFile":"/dev/fd/3","ExifTool:Error":"File format error","ExifTool:Warning":"w"}]`), []string{"/dev/fd/3"}, false, false)
+	if err != nil || !errors.Is(out[0].err, ErrMalformed) || errors.Is(out[0].err, ErrUnsupportedType) {
+		t.Errorf("another error: %v, %v; want ErrMalformed", out, err)
+	}
+}
+
+// Without the File and System groups excluded, exiftool reports the name it
+// was given: the descriptor, whose number is the file's position in the run.
+// An answer must not depend on that position.
+func TestBatchAnswersEqualSingleAnswersWithoutExclusions(t *testing.T) {
+	p := metadataProcessor(t, Config{})
+	files := metadataFiles(t)
+	paths := []string{files["plain.png"], files["photo.jpg"]}
+	batch, _, err := p.ReadMetadata(context.Background(), paths, MetadataOptions{Fast: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, _, err := p.ReadMetadata(context.Background(), paths[1:], MetadataOptions{Fast: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"File:FileName", "File:Directory"} {
+		if b, s := string(batch[1].Tags[k]), string(one[0].Tags[k]); b != s {
+			t.Errorf("%s in a batch %s, alone %s", k, b, s)
+		}
+	}
+}
+
+// The cap on a run's output grows with the files in it, so a file whose
+// answer is larger than a single run may print has one in a batch and an
+// ErrTooLarge alone.
+func TestBatchOutputCapDoesNotDependOnTheBatch(t *testing.T) {
+	big := strings.Repeat("x", batchOutputBase+batchOutputPerInput+batchOutputPerInput/2)
+	p := argvProcessor(t, Config{Metadata: true}, func(_ context.Context, spec runSpec, stdout, _ io.Writer) (toolResult, error) {
+		refs := spec.Args[slices.Index(spec.Args, "--")+1:]
+		var entries []string
+		for i, in := range spec.Inputs {
+			head := make([]byte, 1)
+			_, _ = in.ReadAt(head, 0)
+			value := "small"
+			if head[0] == 'B' {
+				value = big
+			}
+			entries = append(entries, fmt.Sprintf(`{"SourceFile":%q,"XMP:Note":%q}`, refs[i], value))
+		}
+		_, err := io.WriteString(stdout, "["+strings.Join(entries, ",")+"]")
+		if err != nil {
+			return toolResult{Signal: int(syscall.SIGPIPE)}, nil
+		}
+		return toolResult{}, nil
+	})
+	bigFile, smallFile := writeFile(t, "big", []byte("B")), writeFile(t, "small", []byte("s"))
+	batch, _, err := p.ReadMetadata(context.Background(), []string{bigFile, smallFile}, MetadataOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, _, err := p.ReadMetadata(context.Background(), []string{bigFile}, MetadataOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errText(batch[0].Err) != errText(one[0].Err) || len(batch[0].Tags) != len(one[0].Tags) {
+		t.Errorf("a large answer in a batch: %d tags, err %v; alone: %d tags, err %v", len(batch[0].Tags), batch[0].Err, len(one[0].Tags), one[0].Err)
+	}
+}
+
+// libmagic's database gives GRIB files a type with a parameter, which file
+// prints as it is.
+func TestTypeToolKeepsATypeWithAParameter(t *testing.T) {
+	out, err := typeTool.parse([]byte("application/grib;edition=2\n"), []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out[0].err != nil || out[0].answer != "application/grib;edition=2" {
+		t.Errorf("outcome = %+v, want libmagic's label", out[0])
+	}
+}
+
+// exiftool's group names are case-insensitive, so excluding "file" excludes
+// the File group as "File" does; the type must survive it.
+func TestReadMetadataTypeSurvivesALowerCaseFileExclusion(t *testing.T) {
+	p := metadataProcessor(t, Config{})
+	files := metadataFiles(t)
+	got, _, err := p.ReadMetadata(context.Background(), []string{files["photo.jpg"]}, MetadataOptions{Exclude: []string{"file"}, Type: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].MIMEType != "image/jpeg" {
+		t.Errorf("MIMEType = %q with \"file\" excluded, want image/jpeg (or the call refused)", got[0].MIMEType)
+	}
+}
+
+// A file changed during a batch call is reported as changed, and only it.
+func TestBatchCallsReportAChangedInput(t *testing.T) {
+	p := metadataProcessor(t, Config{})
+	files := metadataFiles(t)
+	paths := []string{files["photo.jpg"], files["notes.txt"], files["doc.pdf"]}
+	p.beforeRead = func() {
+		f, err := os.OpenFile(files["notes.txt"], os.O_WRONLY|os.O_APPEND, 0)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = f.WriteString("changed")
+		_ = f.Close()
+	}
+	types, _, err := p.DetectType(context.Background(), paths, TypeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, _, err := p.ReadMetadata(context.Background(), paths, MetadataOptions{Fast: 2, Exclude: referenceExclude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range paths {
+		if want := i == 1; errors.Is(types[i].Err, ErrInputChanged) != want || errors.Is(meta[i].Err, ErrInputChanged) != want {
+			t.Errorf("input %d: %v and %v, want ErrInputChanged %v", i, types[i].Err, meta[i].Err, want)
+		}
+	}
+}
+
+// A run that answers some files and not others runs only the others again,
+// each alone.
+func TestABatchRunThatLeavesAFileUnansweredRunsItAlone(t *testing.T) {
+	var sizes []int
+	p := argvProcessor(t, Config{Metadata: true}, func(_ context.Context, spec runSpec, stdout, _ io.Writer) (toolResult, error) {
+		sizes = append(sizes, len(spec.Inputs))
+		refs := spec.Args[slices.Index(spec.Args, "--")+1:]
+		var entries []string
+		for i, ref := range refs {
+			if i == 1 && len(refs) > 1 {
+				continue
+			}
+			entries = append(entries, fmt.Sprintf(`{"SourceFile":%q,"XMP:Note":"n"}`, ref))
+		}
+		_, _ = io.WriteString(stdout, "["+strings.Join(entries, ",")+"]")
+		return toolResult{}, nil
+	})
+	paths := []string{writeFile(t, "a", []byte("a")), writeFile(t, "b", []byte("b")), writeFile(t, "c", []byte("c"))}
+	got, _, err := p.ReadMetadata(context.Background(), paths, MetadataOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range got {
+		if r.Err != nil || string(r.Tags["XMP:Note"]) != `"n"` {
+			t.Errorf("file %d: %+v", i, r)
+		}
+	}
+	if !slices.Equal(sizes, []int{3, 1}) {
+		t.Errorf("runs of %v inputs, want [3 1]", sizes)
+	}
+}
+
+// A batch of the most inputs a call takes goes through the sandbox and its
+// confinement in one run, every descriptor readable.
+func TestBatchCallsTakeTheMostInputsInOneRun(t *testing.T) {
+	f := &failingRunner{marker: "BOOM"}
+	p := hostileProcessor(t, f, Config{})
+	dir := t.TempDir()
+	jpeg := decodeHex(t, exifJPEGHex)
+	paths := make([]string, maxBatchInputs)
+	for i := range paths {
+		paths[i] = filepath.Join(dir, fmt.Sprintf("p%03d.jpg", i))
+		if err := os.WriteFile(paths[i], jpeg, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	types, _, err := p.DetectType(context.Background(), paths, TypeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, _, err := p.ReadMetadata(context.Background(), paths, MetadataOptions{Fast: 2, Exclude: referenceExclude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range paths {
+		if types[i].Type != "image/jpeg" || string(meta[i].Tags["EXIF:Make"]) != `"TestMake"` {
+			t.Fatalf("file %d: %+v, %+v", i, types[i], meta[i])
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if want := []int{maxBatchInputs, maxBatchInputs}; !slices.Equal(f.sizes, want) {
+		t.Errorf("runs of %v inputs, want %v", f.sizes, want)
+	}
+	if c := p.Confinement(); !c.Confined {
+		t.Logf("not confined here: %s", c.Reason)
 	}
 }

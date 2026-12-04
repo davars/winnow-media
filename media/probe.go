@@ -90,15 +90,18 @@ func probeFormats() []string {
 
 // ProbeStreams describes the container and streams of the file at path, which
 // may be relative, with one ffprobe run, which reads the file only through the
-// descriptor opened. The file is a regular file of any size; Config.Caps does
-// not apply.
+// descriptor opened. The file is a regular file of at most 1 TiB, else
+// ErrTooLarge; Config.Caps does not apply.
 //
 // The run may open no protocol but the file protocol and may use only the
 // demuxers of opts.Formats, so a file that names another input (a playlist,
 // a URL) or is of another container is not followed or read; it is refused with
-// ErrUnsupportedType when ffprobe finds no container among the demuxers.
-// Other errors wrap ErrClosed, ErrInvalidRequest, ErrTooLarge (more than ffprobe's output
-// cap), ErrTimeLimit, ErrInputChanged, or are a *ToolError.
+// ErrUnsupportedType when ffprobe finds no container among the demuxers, and
+// with ErrMalformed when it finds one and cannot read the file as it, as with a
+// truncated MP4. An empty Formats, other than nil, and a negative WallTime are
+// refused with ErrInvalidRequest. Other errors wrap ErrClosed, ErrTooLarge
+// (more than ffprobe's output cap), ErrTimeLimit, ErrInputChanged, or are a
+// *ToolError.
 //
 // The Usage covers the tool run, also when it fails.
 func (p *Processor) ProbeStreams(ctx context.Context, path string, opts ProbeOptions) (Streams, Usage, error) {
@@ -106,6 +109,9 @@ func (p *Processor) ProbeStreams(ctx context.Context, path string, opts ProbeOpt
 		return Streams{}, Usage{}, fmt.Errorf("probe streams: processor: %w", ErrClosed)
 	}
 	defer p.opening.Done()
+	if opts.WallTime < 0 {
+		return Streams{}, Usage{}, invalid("probe streams: WallTime is negative: %v", opts.WallTime)
+	}
 	formats := opts.Formats
 	if formats == nil {
 		formats = probeFormats()
@@ -138,9 +144,7 @@ func (p *Processor) ProbeStreams(ctx context.Context, path string, opts ProbeOpt
 	out, err := runBatch(ctx, p, &m, []string{path}, BatchLimits{MaxInputs: 1, WallTime: opts.WallTime}, tool)
 	if err == nil && out[0].err != nil {
 		err = out[0].err
-		if probeRefused(err) {
-			err = fmt.Errorf("%w: not a file of a container the probe may read", ErrUnsupportedType)
-		}
+		err = probeError(err)
 	}
 	if err != nil {
 		return Streams{}, m.usage, fmt.Errorf("probe streams: %w", err)
@@ -210,4 +214,22 @@ func parseProbeRate(s string) Rate {
 		return Rate{}
 	}
 	return Rate{num, den}
+}
+
+// demuxerLine matches the line ffprobe starts a message with when a demuxer
+// that recognized the file reports it.
+var demuxerLine = regexp.MustCompile(`(?m)^\[[a-z0-9_,]+ @ `)
+
+// probeError classifies a failed ffprobe run: a container outside the
+// demuxers it was given, or no container at all, is ErrUnsupportedType; one a
+// demuxer recognized and could not read is ErrMalformed.
+func probeError(err error) error {
+	if !probeRefused(err) {
+		return err
+	}
+	stderr := string(Stderr(err))
+	if !strings.Contains(stderr, "not on whitelist") && demuxerLine.MatchString(stderr) {
+		return fmt.Errorf("%w: the container is damaged or truncated: %w", ErrMalformed, err)
+	}
+	return fmt.Errorf("%w: not a file of a container the probe may read", ErrUnsupportedType)
 }

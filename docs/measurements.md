@@ -315,12 +315,22 @@ the sandbox's launch cost (a single `file` run takes 15 to 33 ms sandboxed and
 1.5 to 5 ms without) is part of what batching removes, not a loss of it.
 `ProbeStreams`, one file per call, costs 39 ms sandboxed and 21 ms not.
 
+Every row in the table is from one harness: a throwaway test that called the
+finished `DetectType` and `ReadMetadata` (the second, with `Fast: 2` and
+`Exclude` of `System`, `File` and `ExifTool`, which then still went to exiftool
+as `--System:all --File:all --ExifTool:all`; `Type` was off), on the Processor
+in the sandbox, with the `Unsandboxed` rows from the same harness. An earlier
+run of the same shape, through the runner before the calls existed, gave the
+same gains within the spread and is not tabulated. Only N=8 and N=32 were
+measured, so how the gain grows past 32 is not known.
+
 A file's cost in a batch is its own tool work, which is why the NEFs, whose
-exiftool run reads a 5.5 MB file, gain least. The gain flattens by about 32
-files; `BatchLimits.MaxInputs` is a ceiling (256, each file a descriptor the
-tool holds), not a recommendation. The wall limit of a run grows by a tenth of
-`Resources.TimeLimit` for each file past the first: far above these costs,
-and a bound for a run that has stalled, which is then run again file by file.
+exiftool run reads a 5.5 MB file, gain least. `BatchLimits.MaxInputs` is a
+ceiling (256, each file a descriptor the tool holds), not a recommendation.
+The default wall limit of a run is `Resources.TimeLimit` plus a second for each
+file past the first, and the CPU limit `Resources.CPUTime` plus the same: far
+above the 1 to 30 ms a file costs here, and a bound for a run that has
+stalled, which is then run again file by file.
 
 ## Rendering
 

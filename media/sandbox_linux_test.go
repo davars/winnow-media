@@ -1027,14 +1027,25 @@ func TestSandboxHandsTheToolEachInputOnItsDescriptor(t *testing.T) {
 	if err := os.WriteFile(other, []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	script := "for i in 0 1 2; do read -r x </dev/fd/$((3 + i)); printf '%s ' $x; done; read -r y <" + other + "; printf '%s' $y"
+	script := "for i in 0 1 2; do read -r x </dev/fd/$((3 + i)); printf '%s ' $x; done; read -r y <" + other + "; printf '%s\\n' $y; for f in /proc/self/fd/*; do echo ${f##*/}; done"
 	run := func(confine *confinement) string {
 		var out, errOut strings.Builder
 		spec := runSpec{Tool: sh, Args: []string{"-c", script}, Env: []string{}, Dir: dir, Inputs: inputs, Confine: confine}
 		if _, err := sandboxRunner(rlimitsFor(Resources{}.withDefaults()))(context.Background(), spec, &out, &errOut); err != nil {
 			t.Fatal(err)
 		}
-		return out.String()
+		got, listing, _ := strings.Cut(out.String(), "\n")
+		// The listing itself holds one more descriptor, the directory it reads.
+		var extra int
+		for _, fd := range strings.Fields(listing) {
+			if n, err := strconv.Atoi(fd); err != nil || n > 5 {
+				extra++
+			}
+		}
+		if extra > 1 {
+			t.Errorf("the tool holds descriptors %v, want only 0 to 5", strings.Fields(listing))
+		}
+		return got
 	}
 	if got := run(nil); got != "alpha beta gamma secret" {
 		t.Errorf("unconfined run printed %q, want each input and then the other file", got)

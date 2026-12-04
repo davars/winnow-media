@@ -14,20 +14,20 @@ import (
 // The fixed limits of the calls that read a batch of files in one tool run.
 const (
 	// maxBatchInputs is the ceiling of BatchLimits.MaxInputs, which a zero
-	// value stands for. Each input is a descriptor the tool holds; the gain of
-	// more files flattens by about 32 (docs/measurements.md#batched-types-and-metadata).
+	// value stands for. Each input is a descriptor the tool holds
+	// (docs/measurements.md#batched-types-and-metadata).
 	maxBatchInputs = 256
 	// maxBatchBytes is the ceiling of BatchLimits.MaxBytes, which a zero
 	// value stands for.
 	maxBatchBytes = 1 << 40
-	// batchOutputBase and batchOutputPerInput size the most standard output a
-	// batch run may print, which maxBatchOutput bounds.
+	// batchOutputBase is the most output one file's answer may have, and
+	// batchOutputPerInput the slack each file of a run adds to the most
+	// standard output the run may print; maxBatchOutput bounds that. A run over
+	// its cap is run again file by file, and an answer over batchOutputBase is
+	// ErrTooLarge whichever run printed it.
 	batchOutputBase     = 4 << 20
 	batchOutputPerInput = 1 << 20
 	maxBatchOutput      = 64 << 20
-	// batchShareDivisor makes the share of a run's time limit that each input
-	// past the first adds to a batch's: a tenth.
-	batchShareDivisor = 10
 )
 
 // BatchLimits bound one call that reads several files in a single tool run.
@@ -44,10 +44,15 @@ type BatchLimits struct {
 	MaxBytes int64
 	// WallTime is the wall-clock time one tool run may take, whatever the
 	// number of files. Zero means Resources.TimeLimit for the first file and a
-	// tenth of it for each further one. A run that reaches it is ended, and the
+	// second for each further one. A run that reaches it is ended, and the
 	// files it was reading are run again, one at a time, under the same limit
 	// or, for zero, the time of one file.
 	WallTime time.Duration
+	// CPUTime is the CPU time one tool run may use, summed over its threads, as
+	// a whole number of seconds. Zero means Resources.CPUTime for the first
+	// file and a second for each further one. A run over it is killed and
+	// handled as one over WallTime.
+	CPUTime time.Duration
 }
 
 // batchLimits are BatchLimits resolved.
@@ -55,6 +60,7 @@ type batchLimits struct {
 	inputs int
 	bytes  int64
 	wall   time.Duration
+	cpu    uint64
 }
 
 func (l BatchLimits) resolve() (batchLimits, error) {
@@ -65,8 +71,10 @@ func (l BatchLimits) resolve() (batchLimits, error) {
 		return batchLimits{}, invalid("Limits.MaxBytes %d is not in 0 to %d", l.MaxBytes, int64(maxBatchBytes))
 	case l.WallTime < 0:
 		return batchLimits{}, invalid("Limits.WallTime is negative: %v", l.WallTime)
+	case l.CPUTime < 0 || l.CPUTime%time.Second != 0:
+		return batchLimits{}, invalid("Limits.CPUTime %v is not a whole number of seconds", l.CPUTime)
 	}
-	out := batchLimits{inputs: l.MaxInputs, bytes: l.MaxBytes, wall: l.WallTime}
+	out := batchLimits{inputs: l.MaxInputs, bytes: l.MaxBytes, wall: l.WallTime, cpu: uint64(l.CPUTime / time.Second)}
 	if out.inputs == 0 {
 		out.inputs = maxBatchInputs
 	}
@@ -76,12 +84,11 @@ func (l BatchLimits) resolve() (batchLimits, error) {
 	return out, nil
 }
 
-// scaledSeconds returns base seconds plus a tenth of it, rounded up, for each
-// input past the first, saturating where a Duration of it could not hold.
+// scaledSeconds returns base seconds plus one for each input past the first,
+// saturating where a Duration of it could not hold.
 func scaledSeconds(base uint64, n int) uint64 {
 	const most = uint64(math.MaxInt64 / int64(time.Second))
-	base = min(base, most)
-	return min(base+(base+batchShareDivisor-1)/batchShareDivisor*uint64(max(n-1, 0)), most)
+	return min(min(base, most)+uint64(max(n-1, 0)), most)
 }
 
 // batchTool is one tool whose run reads a batch of files.
@@ -253,6 +260,9 @@ func (b *batchRun[T]) once(ctx context.Context, idx []int) (unanswered []int, er
 	}
 	limits := rlimitsFor(res)
 	limits.CPU = scaledSeconds(limits.CPU, len(idx))
+	if b.lim.cpu != 0 {
+		limits.CPU = b.lim.cpu
+	}
 	runDir, err := b.p.runTempDir()
 	if err != nil {
 		return nil, err
@@ -283,7 +293,7 @@ func (b *batchRun[T]) once(ctx context.Context, idx []int) (unanswered []int, er
 	var te *ToolError
 	switch {
 	case outBuf.full:
-		runErr = tooLarge("the tool printed more than %d bytes", outBuf.max)
+		runErr = errAnswerTooLarge()
 	case errors.Is(runErr, context.DeadlineExceeded):
 		runErr = fmt.Errorf("%w: the run reached its wall time limit of %v", ErrTimeLimit, wall)
 	case runErr != nil && b.tool.exitOKWithOutput && errors.As(runErr, &te) && te.Signal == 0 && te.ExitCode > 0 && len(stdout) > 0:
@@ -311,4 +321,10 @@ func (b *batchRun[T]) once(ctx context.Context, idx []int) (unanswered []int, er
 		}
 	}
 	return unanswered, nil
+}
+
+// errAnswerTooLarge is the error of a file whose answer is over
+// batchOutputBase, in a run of one file or of many.
+func errAnswerTooLarge() error {
+	return tooLarge("the tool's answer for the file is over %d bytes", int64(batchOutputBase))
 }

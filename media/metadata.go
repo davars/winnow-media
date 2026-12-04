@@ -121,13 +121,18 @@ type MetadataOptions struct {
 	// also skips MakerNotes. At most 2.
 	Fast int
 	// Exclude names the tag groups left out of the result, as exiftool names
-	// them in its family 0 ("System", "File", "ExifTool"). Each is passed as
-	// --Group:all, in the order given. A name must be letters and digits.
+	// them in its family 0 ("System", "File", "ExifTool", "EXIF"), compared
+	// without regard to case. Each is passed to exiftool as --Group:all, in the
+	// order given, except File and ExifTool: the library reads the type from
+	// the first and exiftool's error for a file from the second, so it never
+	// asks exiftool to leave them out and drops their tags itself. A name must
+	// be letters and digits. The File tags FileName and Directory are never
+	// returned, whatever Exclude says: they name the descriptor the file was
+	// read through, not the file.
 	Exclude []string
 	// Type asks for each file's MIMEType: exiftool's own opinion of the file's
-	// type, which tells a camera raw file from the TIFF libmagic calls it. It
-	// does not change the tags returned: with "File" in Exclude they are the
-	// same with and without it.
+	// type, which tells a camera raw file from the TIFF libmagic calls it. Type
+	// does not change Tags.
 	Type bool
 	// Limits bound the call.
 	Limits BatchLimits
@@ -144,30 +149,14 @@ type MetadataResult struct {
 	// MIMEType is exiftool's File:MIMEType, set only with
 	// MetadataOptions.Type, and empty for a file exiftool gives none.
 	MIMEType string
-	// Err is why the file has no tags: exiftool reported an error for it (it
-	// wraps ErrMalformed and carries exiftool's message), a run of it reached a
+	// Err is why the file has no tags: exiftool reported an error for it, with
+	// its message, wrapping ErrUnsupportedType for "Unknown file type" and
+	// "File is empty", which say exiftool cannot read the file's type, and
+	// ErrMalformed for any other; a run of it reached a
 	// limit (ErrTimeLimit, ErrTooLarge), the tool failed on it (a *ToolError),
 	// it changed during the call (ErrInputChanged), or it could not be opened
 	// (as for TypeResult).
 	Err error
-}
-
-// JSON returns the tags as one JSON object with the keys in sorted order, so
-// that equal tag sets give equal bytes, and "{}" for none.
-func (r MetadataResult) JSON() []byte {
-	var buf bytes.Buffer
-	buf.WriteByte('{')
-	for i, k := range slices.Sorted(maps.Keys(r.Tags)) {
-		if i > 0 {
-			buf.WriteByte(',')
-		}
-		key, _ := json.Marshal(k)
-		buf.Write(key)
-		buf.WriteByte(':')
-		buf.Write(r.Tags[k])
-	}
-	buf.WriteByte('}')
-	return buf.Bytes()
 }
 
 // ReadMetadata reads the tags of each file at paths, which may be relative,
@@ -209,7 +198,8 @@ func (p *Processor) ReadMetadata(ctx context.Context, paths []string, opts Metad
 
 // mediaType is the shape of a type/subtype name (RFC 6838): file's answer when
 // it has one.
-var mediaType = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$`)
+// A label may carry parameters, as in "application/grib;edition=1".
+var mediaType = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*(; ?[A-Za-z0-9_.-]+=[^\s;]+)*$`)
 
 var groupName = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
@@ -229,19 +219,19 @@ func metadataTool(opts MetadataOptions) (batchTool[MetadataResult], error) {
 		args = append(args, "-fast2")
 	}
 	args = append(args, "-G0")
-	// An exclusion beats a request for a tag, and a request for any tag drops
-	// the rest, so the type of a file whose File group is excluded is read
-	// with that group and the group's other tags dropped here.
-	dropFile := false
+	var dropFile, dropExifTool bool
 	for _, g := range opts.Exclude {
 		if !groupName.MatchString(g) {
 			return batchTool[MetadataResult]{}, invalid("Exclude: %q is not a group name", g)
 		}
-		if opts.Type && g == "File" {
+		switch {
+		case strings.EqualFold(g, "File"):
 			dropFile = true
-			continue
+		case strings.EqualFold(g, "ExifTool"):
+			dropExifTool = true
+		default:
+			args = append(args, "--"+g+":all")
 		}
-		args = append(args, "--"+g+":all")
 	}
 	args = append(args, "--")
 	return batchTool[MetadataResult]{
@@ -249,7 +239,15 @@ func metadataTool(opts MetadataOptions) (batchTool[MetadataResult], error) {
 		exitOKWithOutput: true,
 		args:             func(refs []string) []string { return append(slices.Clone(args), refs...) },
 		parse: func(stdout []byte, refs []string) ([]*batchOutcome[MetadataResult], error) {
-			return parseExiftool(stdout, refs, opts.Type, dropFile)
+			out, err := parseExiftool(stdout, refs, opts.Type, dropFile)
+			if err == nil && dropExifTool {
+				for _, o := range out {
+					if o != nil {
+						maps.DeleteFunc(o.answer.Tags, func(k string, _ json.RawMessage) bool { return strings.HasPrefix(k, "ExifTool:") })
+					}
+				}
+			}
+			return out, err
 		},
 	}, nil
 }
@@ -277,12 +275,20 @@ func parseExiftool(stdout []byte, refs []string, wantType, dropFile bool) ([]*ba
 		if !ok {
 			continue
 		}
+		var size int
+		for k, v := range e {
+			size += len(k) + len(v)
+		}
+		if size > batchOutputBase {
+			out[i] = &batchOutcome[MetadataResult]{err: errAnswerTooLarge()}
+			continue
+		}
 		res := MetadataResult{Tags: make(map[string]json.RawMessage, len(e))}
 		var failure string
 		for k, v := range e {
 			switch {
-			case k == "SourceFile":
-			case k == "Error":
+			case k == "SourceFile", k == "File:FileName", k == "File:Directory":
+			case k == "ExifTool:Error":
 				_ = json.Unmarshal(v, &failure)
 			case k == "File:MIMEType" && wantType:
 				_ = json.Unmarshal(v, &res.MIMEType)
@@ -296,7 +302,11 @@ func parseExiftool(stdout []byte, refs []string, wantType, dropFile bool) ([]*ba
 			}
 		}
 		if failure != "" {
-			out[i] = &batchOutcome[MetadataResult]{err: fmt.Errorf("%w: exiftool: %s", ErrMalformed, quoted(failure))}
+			kind := ErrMalformed
+			if f := strings.TrimSpace(failure); f == "Unknown file type" || f == "File is empty" {
+				kind = ErrUnsupportedType
+			}
+			out[i] = &batchOutcome[MetadataResult]{err: fmt.Errorf("%w: exiftool: %s", kind, quoted(failure))}
 			continue
 		}
 		out[i] = &batchOutcome[MetadataResult]{answer: res}

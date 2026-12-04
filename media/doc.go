@@ -178,9 +178,10 @@
 // # Types, metadata and streams
 //
 // Three calls describe a file without decoding it, each with one program run
-// in the sandbox and confined as render runs are (see Hostile input), and each
-// reading the file where it is, through a descriptor the call opened, with no
-// size limit but the call's own: [Config.Caps] does not apply.
+// in the sandbox, and confined as render runs are (see Hostile input) where
+// [Processor.Confinement] says render runs are, and each reading the file
+// where it is, through a descriptor the call opened, with no size limit but
+// the call's own (at most 1 TiB): [Config.Caps] does not apply.
 // [Processor.DetectType], with [Config.TypeDetection], reports libmagic's media
 // type for each of several files, which is libmagic's label and not a type of
 // [Types]. [Processor.ReadMetadata], with [Config.Metadata], reads each file's
@@ -195,7 +196,7 @@
 // single tool run, which costs a fraction of a run for each file
 // (docs/measurements.md#batched-types-and-metadata). The caller chooses how
 // many files to give a call: [BatchLimits] caps their number, their sizes
-// together and the wall time of a run, which grows with the number of files
+// together and the wall and CPU time of a run, which grow with the number of files
 // unless the caller sets it. If a run fails or leaves a file unanswered, each
 // of those files is run again alone, so a file that crashes or stalls a tool
 // costs only its own answer, and an answer does not depend on which other
